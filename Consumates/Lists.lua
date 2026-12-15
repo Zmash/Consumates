@@ -1,0 +1,70 @@
+-- What a raid needs. Amounts are for a four hour raid, deaths included.
+local _, ns = ...
+
+ns.VENDOR = { [3371] = 4, [3372] = 40, [8925] = 500, [18256] = 6000 } -- vials: copper each at the vendor
+
+-- natural: the Natural flasks' 2% bonus works here
+ns.Raids = {
+	{ key = "hyjal", name = "Hyjal Summit", natural = true },
+	{ key = "barrow", name = "Barrow Deeps", natural = true },
+	{ key = "onyxia", name = "Onyxia's Lair" },
+}
+
+-- { item, normal, cheap }; flasks are picked by ns.PickFlask
+ns.Lists = {
+	ENHANCEMENT = {
+		{ 13452, 6, 4 }, -- Elixir of the Mongoose
+		{ 9206, 6, 4 }, -- Elixir of Greater Strength
+		{ 13454, 4, 0 }, -- Greater Arcane Elixir
+		{ 9155, 0, 4 }, -- Arcane Elixir
+		{ 250341, 4, 0 }, -- Greater Mageblood Elixir
+		{ 12217, 12, 6 }, -- Dragonbreath Chili
+		{ 250070, 20, 16 }, -- Bear Bruscitti
+		{ 3824, 8, 8 }, -- Shadow Oil
+		{ 13444, 10, 10 }, -- Major Mana Potion
+		{ 20520, 10, 10 }, -- Dark Rune
+	},
+	ROGUE = {
+		{ 13452, 6, 4 }, -- Elixir of the Mongoose
+		{ 9206, 6, 4 }, -- Elixir of Greater Strength
+		{ 12217, 12, 6 }, -- Dragonbreath Chili
+		{ 250072, 20, 16 }, -- Swiftstrike Steak
+		{ 8928, 8, 8 }, -- Instant Poison VI
+		{ 8985, 8, 8 }, -- Deadly Poison IV
+		{ 12643, 8, 8 }, -- Dense Weightstone
+		{ 12404, 8, 8 }, -- Dense Sharpening Stone
+	},
+	RESTORATION = {
+		{ 250333, 4, 4 }, -- Greater Cleric's Elixir
+		{ 250337, 4, 0 }, -- Elixir of the Owl
+		{ 250341, 4, 4 }, -- Greater Mageblood Elixir
+		{ 249870, 20, 16 }, -- Sage's Tea
+		{ 20747, 8, 8 }, -- Lesser Mana Oil
+		{ 13444, 10, 10 }, -- Major Mana Potion
+		{ 20520, 10, 6 }, -- Dark Rune
+	},
+}
+
+-- Added in Safe, and in Onyxia's Lair whatever the focus (her breath and Deep Breath are fire)
+ns.Safe = {
+	{ 250335, 4, 4 }, -- Elixir of Greater Fortitude
+	{ 13446, 5, 5 }, -- Major Healing Potion
+}
+ns.ByRaid = { onyxia = {
+	{ 13457, 4, 2 }, -- Greater Fire Protection Potion
+} }
+
+-- Flasks: health they give, and DPS from WoWSims Forever 1.0.63 with preset gear, used until
+-- the companion has simmed the player's own (natural: the DPS needs a Hyjal raid)
+ns.Flasks = {
+	{ 13512, health = 0, dps = { ENHANCEMENT = 34.2, ROGUE = 8.8 } }, -- Supreme Power
+	{ 274273, health = 300, natural = true, dps = { ENHANCEMENT = 16.6, ROGUE = 12.2 } }, -- Natural Accuracy
+	{ 274274, health = 300, natural = true, dps = { ENHANCEMENT = 11.0, ROGUE = 14.5 } }, -- Natural Aggression
+	{ 274275, health = 300, natural = true, dps = { ENHANCEMENT = 12.3, ROGUE = 14.7 } }, -- Natural Precision
+	{ 274276, health = 300, natural = true, dps = { ENHANCEMENT = 5.3, ROGUE = 8.9 } }, -- Natural Swiftness
+	{ 13510, health = 1200, dps = {} }, -- Titans
+	{ 13511, health = 0, dps = { RESTORATION = 10 }, healer = true }, -- Distilled Wisdom; not simmed, the number only keeps it ahead of Titans
+}
+
+-- class file name + specialization index -> list
+ns.SPECS = { SHAMAN = { [2] = "ENHANCEMENT", [3] = "RESTORATION" }, ROGUE = { "ROGUE", "ROGUE", "ROGUE" } }

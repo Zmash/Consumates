@@ -1,0 +1,758 @@
+-- Window, city strip, minimap icon and data bar entry, in EllesmereUI's look.
+local ADDON, ns = ...
+local EUI = EllesmereUI
+
+local W, ROW, ICON = 316, 21, "Interface\\Icons\\INV_Potion_41"
+local CLOSE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
+local ACCENT, DIM, GREEN, AMBER = { 0.94, 0.66, 0.52 }, { 0.62, 0.6, 0.57 }, { 0.37, 0.83, 0.54 }, { 1, 0.77, 0.42 }
+local TABS = { "Shopping", "Orders", "Recipes", "Sim" }
+local SETTINGS = {
+	{ "city", "City reminder", "Once per visit, only if something is missing" },
+	{ "order", "Orders to mates", "Compare prices with what mates can craft" },
+	{ "learn", "Plan with recipes I could learn", "Otherwise only recipes you know" },
+	{ "reminder", "EllesmereUI reminders", "This list's buffs, in raids only" },
+	{ "minimap", "Minimap icon", "" },
+}
+
+local win, strip, copy, launcher
+local tab, dismissed = "Shopping", false
+local refresh
+
+local function accent()
+	if EUI.GetAccentColor then return EUI.GetAccentColor() end
+	return unpack(ACCENT)
+end
+
+local function text(parent, size, color, justify)
+	local f = EUI.MakeFont(parent, size or 12, nil, unpack(color or { 1, 1, 1 }))
+	f:SetJustifyH(justify or "LEFT")
+	f:SetWordWrap(false)
+	f:SetShadowOffset(1, -1)
+	return f
+end
+
+local function fillBg(frame, r, g, b, a)
+	local t = frame:CreateTexture(nil, "BACKGROUND")
+	t:SetAllPoints()
+	t:SetColorTexture(r, g, b, a)
+	return t
+end
+
+function ns.Money(copper)
+	copper = math.floor(copper + 0.5)
+	local g, s = math.floor(copper / 10000), math.floor(copper % 10000 / 100)
+	if g == 0 and s == 0 then return copper .. "|cffb87333c|r" end
+	return (g > 0 and g .. "|cffffd100g|r " or "") .. s .. "|cffa8a8a8s|r"
+end
+
+-------------------------------------------------------------------------------
+-- A pool of lines, rebuilt from top to bottom on every refresh
+-------------------------------------------------------------------------------
+local lines, used, y = {}, 0, 0
+
+local function line(height)
+	used = used + 1
+	local b = lines[used]
+	if not b then
+		b = CreateFrame("Button", nil, win.body)
+		b.bg = fillBg(b, 0.16, 0.15, 0.13, 1)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetSize(17, 17)
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		b.left, b.mid, b.right = text(b), text(b, 12, DIM, "RIGHT"), text(b, 12, nil, "RIGHT")
+		b:SetScript("OnEnter", function(self)
+			if self.hover then self.bg:Show() end
+			if self.item then
+				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+				GameTooltip:SetItemByID(self.item)
+				if self.tip then GameTooltip:AddLine(self.tip, 0.94, 0.66, 0.52, true) end
+				GameTooltip:Show()
+			end
+		end)
+		b:SetScript("OnLeave", function(self)
+			self.bg:SetShown(self.keepBg)
+			GameTooltip:Hide()
+		end)
+		b:SetScript("OnClick", function(self) if self.run then self.run() end end)
+		lines[used] = b
+	end
+	b:ClearAllPoints()
+	b:SetPoint("TOPLEFT", 0, -y)
+	b:SetSize(W, height or ROW)
+	y = y + (height or ROW)
+	b.item, b.tip, b.run, b.hover, b.keepBg = nil, nil, nil, false, false
+	b.bg:Hide()
+	b.icon:Hide()
+	for _, f in ipairs({ b.left, b.mid, b.right }) do f:SetText(""); f:ClearAllPoints() end
+	b.right:SetPoint("RIGHT", -8, 0)
+	b.mid:SetPoint("RIGHT", b.right, "LEFT", -6, 0)
+	b.left:SetPoint("LEFT", 8, 0)
+	b.left:SetPoint("RIGHT", b.mid, "LEFT", -4, 0)
+	b.left:SetTextColor(1, 1, 1)
+	b.mid:SetTextColor(unpack(DIM))
+	b.right:SetTextColor(1, 1, 1)
+	b:Show()
+	return b
+end
+
+local function heading(label, here)
+	local b = line()
+	b.left:SetText(label)
+	if here then b.left:SetTextColor(accent()) else b.left:SetTextColor(unpack(DIM)) end
+end
+
+local function itemLine(id, label, mid, right, run, tip)
+	local b = line()
+	b.icon:SetTexture(C_Item.GetItemIconByID(id))
+	b.icon:SetPoint("LEFT", 8, 0)
+	b.icon:Show()
+	b.left:SetPoint("LEFT", 32, 0)
+	b.left:SetText(label)
+	b.mid:SetText(mid or "")
+	b.right:SetText(right or "")
+	b.item, b.tip, b.run, b.hover = id, tip, run, true
+	return b
+end
+
+local function note(label)
+	local b = line(34)
+	b.left:SetPoint("RIGHT", -8, 0)
+	b.left:SetWordWrap(true)
+	b.left:SetTextColor(unpack(DIM))
+	b.left:SetText(label)
+end
+
+-- Footer: a text on the left, up to two buttons on the right
+local function footer(label, main, run, second, runSecond)
+	win.foot:ClearAllPoints()
+	win.foot:SetPoint("TOPLEFT", 0, -y - 4)
+	win.foot.label:SetText(label or "")
+	win.foot.main:SetShown(main ~= nil)
+	win.foot.second:SetShown(second ~= nil)
+	if main then
+		win.foot.main.label:SetText(main)
+		win.foot.main:SetWidth(win.foot.main.label:GetStringWidth() + 20)
+		win.foot.main.run = run
+	end
+	if second then
+		win.foot.second.label:SetText(second)
+		win.foot.second:SetWidth(win.foot.second.label:GetStringWidth() + 8)
+		win.foot.second.run = runSecond
+	end
+	y = y + 34
+end
+
+-------------------------------------------------------------------------------
+-- What the one button does at each place
+-------------------------------------------------------------------------------
+local function searchAll(rows)
+	local api = Auctionator and Auctionator.API and Auctionator.API.v1
+	if not api then return ns.Print("Searching needs Auctionator.") end
+	local names = {}
+	for _, r in ipairs(rows) do names[#names + 1] = ns.Name(r.id) end
+	local ok, err = pcall(api.MultiSearchExact, ADDON, names)
+	if not ok then ns.Print("Auctionator: " .. tostring(err)) end
+end
+
+local function bankBags()
+	local bags = {}
+	for key, id in pairs(Enum.BagIndex) do
+		if key:find("^CharacterBankTab") or key == "Bank" or key:find("^BankBag") then bags[#bags + 1] = id end
+	end
+	return bags
+end
+
+local function takeFromBank(rows)
+	if InCombatLockdown() then return ns.Print("Not in combat.") end
+	local want = {}
+	for _, r in ipairs(rows) do want[r.id] = (want[r.id] or 0) + r.n end
+	for _, bag in ipairs(bankBags()) do
+		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			if info and not info.isLocked and (want[info.itemID] or 0) > 0 then
+				want[info.itemID] = want[info.itemID] - info.stackCount -- whole stacks, the rest simply comes along
+				C_Container.UseContainerItem(bag, slot)
+			end
+		end
+	end
+end
+
+-- A call without an amount buys one lot, whatever the lot size is
+local function buyFromVendor(rows)
+	local want = {}
+	for _, r in ipairs(rows) do want[r.id] = (want[r.id] or 0) + r.n end
+	local found = false
+	for i = 1, GetMerchantNumItems() do
+		local id = GetMerchantItemID(i)
+		if id and want[id] then
+			found = true
+			local info = C_MerchantFrame and C_MerchantFrame.GetItemInfo and C_MerchantFrame.GetItemInfo(i)
+			local lot = info and info.stackCount or select(4, GetMerchantItemInfo(i)) or 1
+			for _ = 1, math.ceil(want[id] / math.max(1, lot)) do BuyMerchantItem(i) end
+			want[id] = nil
+		end
+	end
+	if not found then ns.Print("This vendor does not sell any of it.") end
+end
+
+-- how many of an item the bags hold materials for
+local function craftable(id, n)
+	local bags = {}
+	for _, m in ipairs(ns.Recipes[id].mats) do bags[m[1]] = C_Item.GetItemCount(m[1]) end
+	local fit = ns.FitOrder({ { id = id, n = n } }, bags)
+	return fit[1] and fit[1].n
+end
+
+local function craft(id, n)
+	local recipe = ns.Recipes[id]
+	if not ns.Char().recipes[id] then return ns.Print("You do not know that recipe yet. See Recipes.") end
+	if InCombatLockdown() then return ns.Print("Not in combat.") end
+	local fit = craftable(id, n)
+	if not fit then return ns.Print("Materials for " .. ns.Name(id) .. " are missing.") end
+	C_TradeSkillUI.CraftRecipe(recipe.spell, math.ceil(fit / recipe.makes))
+end
+
+local GROUP_PLACE = { Mailbox = "Mailbox", Mail = "Mailbox", Order = "Mailbox", Bank = "Bank", ["Auction House"] = "Auction House", Vendor = "Vendor", Craft = "Craft" }
+local GROUP_ORDER = { "Mailbox", "Bank", "Char", "Mail", "Order", "Auction House", "Vendor", "Craft" }
+
+local function groupTitle(g)
+	if g.kind == "Char" then return "On " .. g.name end
+	if g.kind == "Mail" then return "Send to " .. g.name end
+	if g.kind == "Order" then return "Order from " .. g.name end
+	if g.kind == "Craft" then return g.name and "Craft on " .. g.name or "Craft" end
+	if g.kind == "Mailbox" then return "In your mailbox" end
+	return g.kind
+end
+
+local function mainAction(g, plan)
+	if g.kind == "Bank" then return "Take all", function() takeFromBank(g.rows) end end
+	if g.kind == "Auction House" then return "Search all", function() searchAll(g.rows) end end
+	if g.kind == "Vendor" then return "Buy all", function() buyFromVendor(g.rows) end end
+	if g.kind == "Mail" then return "Fill mail", function() ns.FillOwn(g.name, g.rows) end end
+	if g.kind == "Order" then return "Fill mail", function() ns.FillOrder(plan.orders[g.name], plan.target) end end
+	if g.kind == "Craft" and not g.name then 
+		return "Craft next", function()
+			for _, r in ipairs(g.rows) do if craftable(r.id, r.n) then return craft(r.id, r.n) end end
+			ns.Print("No item has all its materials in your bags yet.")
+		end
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Tabs
+-------------------------------------------------------------------------------
+local pages = {}
+
+function pages.Shopping(plan)
+	local c, n = plan.char, 0
+	for i, row in ipairs(plan.rows) do
+		local b = win.slots[i]
+		if not b then break end
+		n = i
+		local have = (c.bags[row.id] or 0) + (c.bank[row.id] or 0) + (c.mail[row.id] or 0)
+		b.row, b.item = row, row.id
+		b.icon:SetTexture(C_Item.GetItemIconByID(row.id))
+		b.icon:SetDesaturated(not row.on)
+		b.icon:SetAlpha(not row.on and 0.35 or have >= row.need and 0.5 or 1)
+		b.count:SetText(math.min(have, row.need) .. "/" .. row.need)
+		b.bar:SetShown(row.on)
+		b.fill:SetShown(row.on and have > 0)
+		b.fill:SetWidth(math.max(1, (b:GetWidth()) * math.min(1, have / row.need)))
+		b.dps = plan.sim and plan.sim.dps and plan.sim.dps[row.id]
+		b:Show()
+	end
+	y = y + 6 + math.ceil(n / 5) * 44 + 4
+
+	local suggest, deaths, pulls = ns.SuggestSafe(c, plan.raid.key)
+	if suggest then
+		local b = line()
+		b.left:SetText(("Early deaths: %d of %d pulls. Try Safe?"):format(deaths, pulls))
+		b.left:SetTextColor(unpack(AMBER))
+		b.hover = true
+		b.run = function() c.focus[plan.raid.key] = "Safe"; refresh() end
+	end
+
+	local place, action, run = ns.Place(), nil, nil
+	local function show(g)
+		local here = GROUP_PLACE[g.kind] == place and place ~= nil and not (g.kind == "Craft" and g.name)
+		heading(groupTitle(g) .. (here and ", you are here" or ""), here)
+		if here and not action then action, run = mainAction(g, plan) end
+		for _, r in ipairs(g.rows) do
+			local right = r.unknown and "no price" or r.cost and r.cost > 0 and ns.Money(r.cost) or ""
+			if r.saves then right = "|cff5fd48asaves " .. ns.Money(r.saves) .. "|r" end
+			local click
+			if place == "Auction House" then click = function() searchAll({ r }) end
+			elseif place == "Craft" and g.kind == "Craft" and not g.name then click = function() craft(r.id, r.n) end end
+			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or "", right, click)
+		end
+	end
+	for pass = 1, 2 do
+		for _, kind in ipairs(GROUP_ORDER) do
+			for _, g in ipairs(plan.groups) do
+				if g.kind == kind and (GROUP_PLACE[kind] == place and place ~= nil) == (pass == 1) then show(g) end
+			end
+		end
+	end
+	if #plan.groups == 0 then heading("Nothing missing. Have a good raid!") end
+	footer(plan.stats.cost > 0 and ns.Money(plan.stats.cost) .. " to go" or "", action, run)
+end
+
+function pages.Orders(plan)
+	local db, any = ns.DB(), false
+	local action, run, second, runSecond
+	for id, o in pairs(db.orders) do
+		if o.state ~= "done" then
+			any = true
+			heading("For " .. o.who .. ({ mail = ", mats are in the mail", got = ", ready to craft", made = ", finished" })[o.state], true)
+			for _, it in ipairs(o.items) do
+				itemLine(it.id, it.n .. " " .. ns.Name(it.id), "", o.state == "made" and "|cff5fd48acrafted|r" or "",
+					o.state == "got" and function() craft(it.id, it.n) end or nil, o.state == "got" and "Click to craft (Alchemy window open)" or nil)
+			end
+			if not action then
+				if o.state == "mail" then action, run = "Take mats", function() ns.TakeMats(id) end
+				elseif o.state == "got" then action, run = "All crafted", function() ns.SetOrderState(id, "made") end
+				else
+					action, run = "Fill mail", function() ns.FillDelivery(id) end
+					second, runSecond = "I bring it", function() ns.SetOrderState(id, "done") end
+				end
+			end
+		end
+	end
+	for _, o in pairs(db.sent) do
+		any = true
+		heading("At " .. o.to .. ({ sent = ", in the mail", got = ", being crafted", made = ", finished", done = ", on its way back" })[o.state])
+		for _, it in ipairs(o.items) do itemLine(it.id, it.n .. " " .. ns.Name(it.id)) end
+	end
+	for name, o in pairs(plan and plan.orders or {}) do
+		any = true
+		local b = line()
+		b.left:SetText(name)
+		b.left:SetTextColor(accent())
+		b.mid:SetText("Buy")
+		b.right:SetText("Order")
+		for _, it in ipairs(o.items) do
+			local cost = ns.CraftCost(it.id, ns.Price) * it.n
+			itemLine(it.id, it.n .. " " .. ns.Name(it.id), ns.Money(cost + it.saves), ns.Money(cost))
+		end
+		local s = line()
+		s.left:SetText("|cff5fd48asaves " .. ns.Money(o.saves) .. "|r")
+		s.mid:SetText(ns.Money(o.buy))
+		s.right:SetText(ns.Money(o.mats))
+		if not action then
+			action, run = "Fill mail", function() ns.FillOrder(o, plan.target) end
+			second, runSecond = "Copy text", function() ns.ShowCopy(ns.OrderText(o, plan.target)) end
+		end
+	end
+	for name, mate in pairs(db.mates) do
+		local n = 0
+		for _ in pairs(mate.items) do n = n + 1 end
+		local b = line()
+		b.left:SetText(name)
+		b.left:SetTextColor(unpack(DIM))
+		b.right:SetText(("%d recipes, seen %s"):format(n, date("%d.%m.", mate.seen)))
+		b.right:SetTextColor(unpack(DIM))
+		any = true
+	end
+	if not any then note("No mates seen yet. They show up here by themselves once you are both online with " .. ADDON .. ".") end
+	footer("", action, run, second, runSecond)
+end
+
+function pages.Recipes(plan)
+	local skills, c = ns.Char().skills or {}, ns.Char()
+	if not (skills.Alchemy or skills.Cooking) then note("No Alchemy or Cooking on this character."); return footer("") end
+	heading(("Alchemy %d, Cooking %d"):format(skills.Alchemy or 0, skills.Cooking or 0))
+	local missing = {}
+	for id, recipe in pairs(ns.Recipes) do
+		if not c.recipes[id] and skills[recipe.prof] then
+			local need = 0
+			for _, r in ipairs(plan and plan.rows or {}) do if r.id == id and r.on then need = r.need end end
+			local ah, cost = ns.Price(id), ns.CraftCost(id, ns.Price)
+			local saves = ah and cost and (ah - cost) * need or 0
+			missing[#missing + 1] = { id = id, recipe = recipe, need = need, saves = saves }
+		end
+	end
+	table.sort(missing, function(a, b) if a.saves ~= b.saves then return a.saves > b.saves end return a.id < b.id end)
+	local scrolls = {}
+	for i = 1, math.min(#missing, 12) do
+		local m = missing[i]
+		local r = m.recipe
+		local scroll = r.scroll and ns.Price(r.scroll)
+		local source = r.favor and r.favor .. " Favor" or r.price and ns.Money(r.price) or scroll and "AH " .. ns.Money(scroll) or "not on AH"
+		if r.scroll and scroll and not r.favor and not r.price then scrolls[#scrolls + 1] = { id = r.scroll } end
+		local skillShort = (skills[r.prof] or 0) < r.skill
+		itemLine(m.id, ns.Name(m.id), skillShort and "|cffffc46b" .. r.prof .. " " .. r.skill .. "|r" or "", source, nil,
+			m.saves > 0 and "Saves " .. ns.Money(m.saves) .. " per raid on the current list" or "No saving on the current list")
+	end
+	if #missing == 0 then heading("You know every recipe on the list.") end
+	footer("", ns.Place() == "Auction House" and #scrolls > 0 and "Search recipes" or nil, function() searchAll(scrolls) end)
+end
+
+function pages.Sim(plan)
+	local sim = plan and plan.sim
+	if plan and plan.char.spec == "RESTORATION" then
+		note("No sim for healing: WoWSims Forever does not score it. The list follows guides instead.")
+		return footer("")
+	end
+	if not sim then
+		note("No values for " .. (plan and plan.target or "this character") .. " yet. Start the companion on your PC, then /reload twice, a minute apart.")
+		note("Until then flasks are picked with WoWSims values for preset gear.")
+		return footer("WoWSims Forever, wowsims.com")
+	end
+	local b = line()
+	b.left:SetText("No consumables " .. sim.base)
+	b.right:SetText(("Normal %d, Cheap %d DPS"):format(sim.Normal, sim.Cheap))
+	if sim.stale then
+		local s = line()
+		s.left:SetText("Gear or talents changed since. /reload updates this.")
+		s.left:SetTextColor(unpack(AMBER))
+	end
+	heading("Best value first")
+	local rows = {}
+	for _, r in ipairs(plan.rows) do
+		local dps, p = sim.dps[r.id], ns.Price(r.id)
+		if dps and dps > 0.5 then rows[#rows + 1] = { id = r.id, dps = dps, value = p and dps / (p * r.need / 10000) or 0 } end
+	end
+	table.sort(rows, function(a, c) return a.value > c.value end)
+	for _, r in ipairs(rows) do itemLine(r.id, ns.Name(r.id), ("%.1f per gold"):format(r.value), ("+%.1f"):format(r.dps)) end
+	heading("Flasks in " .. plan.raid.name)
+	for _, flask in ipairs(ns.Flasks) do
+		local dps = sim.dps[flask[1]]
+		if dps then
+			if flask.natural and not plan.raid.natural then dps = 0 end
+			itemLine(flask[1], ns.Name(flask[1]), ns.Price(flask[1]) and ns.Money(ns.Price(flask[1])) or "no price", ("+%.1f"):format(dps))
+		end
+	end
+	footer("WoWSims Forever " .. sim.version .. ", wowsims.com")
+end
+
+function pages.Options()
+	local db = ns.DB()
+	for _, s in ipairs(SETTINGS) do
+		local key, b = s[1], line(34)
+		b.left:SetPoint("RIGHT", -50, 0)
+		b.left:SetWordWrap(true)
+		b.left:SetText(s[2] .. (s[3] ~= "" and "\n|cff9e9992" .. s[3] .. "|r" or ""))
+		local on
+		if key == "minimap" then on = not db.minimap.hide else on = db.set[key] end
+		b.right:SetText(on and "On" or "Off")
+		if on then b.right:SetTextColor(accent()) else b.right:SetTextColor(unpack(DIM)) end
+		b.hover = true
+		b.run = function()
+			if key == "minimap" then
+				db.minimap.hide = on or nil
+				LibStub("LibDBIcon-1.0")[on and "Hide" or "Show"](LibStub("LibDBIcon-1.0"), ADDON)
+			elseif key == "reminder" then ns.ApplyReminder(not on)
+			else db.set[key] = not on end
+			ns.Changed()
+			refresh()
+		end
+	end
+	footer("Version " .. (C_AddOns.GetAddOnMetadata(ADDON, "Version") or "?"))
+end
+
+-------------------------------------------------------------------------------
+-- The window
+-------------------------------------------------------------------------------
+local function button(parent, run)
+	local b = CreateFrame("Button", nil, parent)
+	b.label = text(b)
+	b.label:SetPoint("CENTER")
+	b:SetScript("OnClick", function(self) (self.run or run)() end)
+	return b
+end
+
+local function nextOf(list, current)
+	for i, v in ipairs(list) do if v == current then return list[i % #list + 1] end end
+	return list[1]
+end
+
+local function createWindow()
+	win = CreateFrame("Frame", "ConsumatesWindow", UIParent)
+	win:SetSize(W, 200)
+	local p = ns.DB().point
+	if p then win:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else win:SetPoint("RIGHT", -60, 60) end
+	win:SetFrameStrata("HIGH")
+	win:SetClampedToScreen(true)
+	win:SetMovable(true)
+	win:EnableMouse(true)
+	win:RegisterForDrag("LeftButton")
+	win:SetScript("OnDragStart", win.StartMoving)
+	win:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		local point, _, rel, x, dy = self:GetPoint()
+		ns.DB().point = { point, rel, x, dy }
+	end)
+	fillBg(win, 0.067, 0.047, 0.039, 0.96)
+	EUI.MakeBorder(win, 0, 0, 0, 1)
+	tinsert(UISpecialFrames, "ConsumatesWindow") -- Escape closes it
+
+	win.title = text(win, 14)
+	win.title:SetPoint("TOP", 0, -8)
+	win.title:SetText(ADDON)
+	local close = CreateFrame("Button", nil, win)
+	close:SetSize(14, 14)
+	close:SetPoint("TOPRIGHT", -9, -8)
+	close:SetNormalTexture(CLOSE)
+	close:SetScript("OnClick", function() win:Hide() end)
+	local gear = CreateFrame("Button", nil, win)
+	gear:SetSize(15, 15)
+	gear:SetPoint("TOPLEFT", 9, -8)
+	gear:SetNormalTexture(EUI.COGS_ICON)
+	gear:SetScript("OnClick", function()
+		tab = tab == "Options" and "Shopping" or "Options"
+		refresh()
+	end)
+
+	win.tabs = {}
+	for i, name in ipairs(TABS) do
+		local b = button(win, function() tab = name; refresh() end)
+		b:SetSize((W - 8) / #TABS, 22)
+		b:SetPoint("TOPLEFT", 4 + (i - 1) * (W - 8) / #TABS, -30)
+		b.bg = fillBg(b, 0.165, 0.149, 0.129, 1)
+		b.under = b:CreateTexture(nil, "ARTWORK")
+		b.under:SetPoint("BOTTOMLEFT")
+		b.under:SetPoint("BOTTOMRIGHT")
+		b.under:SetHeight(2)
+		b.label:SetText(name)
+		win.tabs[name] = b
+	end
+
+	-- raid, profile, focus, hours
+	win.bar = CreateFrame("Frame", nil, win)
+	win.bar:SetSize(W, 26)
+	win.bar:SetPoint("TOPLEFT", 0, -52)
+	fillBg(win.bar, 0.118, 0.106, 0.086, 1)
+	local function choice(width, anchor, x, run)
+		local b = button(win.bar, run)
+		b:SetSize(width, 26)
+		b:SetPoint(anchor, x, 0)
+		return b
+	end
+	local function target() return ns.Char(ns.Target()) end
+	win.raid = choice(112, "LEFT", 4, function()
+		ns.DB().raid = nextOf(ns.Raids, ns.Raid()).key
+		ns.Changed()
+		refresh()
+	end)
+	win.profile = choice(58, "LEFT", 122, function() target().profile = nextOf({ "Normal", "Cheap" }, target().profile); ns.Changed(); refresh() end)
+	win.focus = choice(62, "LEFT", 184, function()
+		local f, key = target().focus, ns.Raid().key
+		f[key] = nextOf({ "Damage", "Safe" }, f[key] or "Damage")
+		ns.Changed()
+		refresh()
+	end)
+	win.hours = choice(40, "RIGHT", -6, function() target().hours = nextOf({ 2, 3, 4, 5 }, target().hours); ns.Changed(); refresh() end)
+
+	win.body = CreateFrame("Frame", nil, win)
+	win.body:SetWidth(W)
+	win.slots = {}
+	for i = 1, 15 do
+		local b = CreateFrame("Button", nil, win.body)
+		b:SetSize(58, 42)
+		b:SetPoint("TOPLEFT", 8 + (i - 1) % 5 * 60.5, -6 - math.floor((i - 1) / 5) * 44)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetAllPoints()
+		b.icon:SetTexCoord(0.08, 0.92, 0.2, 0.8)
+		b.bar = b:CreateTexture(nil, "OVERLAY")
+		b.bar:SetPoint("BOTTOMLEFT")
+		b.bar:SetPoint("BOTTOMRIGHT")
+		b.bar:SetHeight(3)
+		b.bar:SetColorTexture(0.64, 0.09, 0.11)
+		b.fill = b:CreateTexture(nil, "OVERLAY", nil, 1)
+		b.fill:SetPoint("BOTTOMLEFT")
+		b.fill:SetHeight(3)
+		b.fill:SetColorTexture(0.18, 0.68, 0.36)
+		b.count = EUI.MakeFont(b, 12, "OUTLINE", 1, 1, 1)
+		b.count:SetPoint("BOTTOMRIGHT", -2, 4)
+		b:SetScript("OnClick", function(self)
+			local c = target()
+			c.off[c.profile][self.row.key] = self.row.on
+			ns.Changed()
+			refresh()
+		end)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:SetItemByID(self.item)
+			if self.dps then GameTooltip:AddLine(("+%.1f DPS with your gear"):format(self.dps), 0.37, 0.83, 0.54) end
+			GameTooltip:AddLine(self.row.on and "Click to leave it out" or "Click to add it", 0.94, 0.66, 0.52)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		win.slots[i] = b
+	end
+
+	win.foot = CreateFrame("Frame", nil, win.body)
+	win.foot:SetSize(W, 30)
+	win.foot.label = text(win.foot)
+	win.foot.label:SetPoint("LEFT", 8, 0)
+	win.foot.main = button(win.foot)
+	win.foot.main:SetHeight(22)
+	win.foot.main:SetPoint("RIGHT", -8, 0)
+	win.foot.main.bg = fillBg(win.foot.main, accent())
+	win.foot.main.label:SetTextColor(0.09, 0.06, 0.04)
+	win.foot.main.label:SetShadowOffset(0, 0)
+	win.foot.second = button(win.foot)
+	win.foot.second:SetHeight(22)
+	win.foot.second:SetPoint("RIGHT", win.foot.main, "LEFT", -8, 0)
+	win:Hide()
+end
+
+function refresh()
+	if not win or not win:IsShown() then return end
+	local plan = ns.Plan()
+	used, y = 0, 0
+	for _, b in ipairs(win.slots) do b:Hide() end
+	for name, b in pairs(win.tabs) do
+		local on = name == tab
+		b.bg:SetShown(on)
+		b.under:SetShown(on)
+		b.under:SetColorTexture(accent())
+		b.label:SetTextColor(unpack(on and { 1, 1, 1 } or DIM))
+	end
+	local withBar = plan ~= nil and tab ~= "Options"
+	win.bar:SetShown(withBar)
+	win.body:ClearAllPoints()
+	win.body:SetPoint("TOPLEFT", 0, withBar and -78 or -56)
+	if plan then
+		win.title:SetText(plan.target == ns.Me() and ADDON or "For " .. plan.target)
+		win.raid.label:SetText(plan.raid.name)
+		win.profile.label:SetText(plan.char.profile)
+		win.focus.label:SetText(plan.focus)
+		win.focus.label:SetTextColor(unpack(plan.focus == "Safe" and GREEN or { 1, 1, 1 }))
+		win.hours.label:SetText(plan.char.hours .. "h")
+	end
+	if plan or tab == "Options" or tab == "Orders" then
+		pages[tab](plan)
+	else
+		note("Log in once with the character that raids (Enhancement, Restoration or Rogue, level 50+). After that its list shows up here.")
+		footer("")
+	end
+	for i = used + 1, #lines do lines[i]:Hide() end
+	win.body:SetHeight(y)
+	win:SetHeight(y + (withBar and 78 or 56) + 4)
+end
+
+function ns.Toggle(page)
+	if not win then createWindow() end
+	if win:IsShown() and not page then return win:Hide() end
+	tab = page or "Shopping"
+	win:Show()
+	refresh()
+end
+
+-- Text to copy by hand
+function ns.ShowCopy(content)
+	if not copy then
+		copy = CreateFrame("Frame", "ConsumatesCopy", UIParent)
+		copy:SetSize(340, 220)
+		copy:SetPoint("CENTER")
+		copy:SetFrameStrata("DIALOG")
+		fillBg(copy, 0.067, 0.047, 0.039, 0.98)
+		EUI.MakeBorder(copy, 0, 0, 0, 1)
+		local title = text(copy, 13)
+		title:SetPoint("TOP", 0, -8)
+		title:SetText("Ctrl+C to copy, Escape to close")
+		copy.box = CreateFrame("EditBox", nil, copy)
+		copy.box:SetMultiLine(true)
+		copy.box:SetAutoFocus(true)
+		copy.box:SetFontObject(ChatFontNormal)
+		copy.box:SetPoint("TOPLEFT", 12, -34)
+		copy.box:SetWidth(316)
+		copy.box:SetScript("OnEscapePressed", function() copy:Hide() end)
+	end
+	copy.box:SetText(content)
+	copy:Show()
+	copy.box:SetFocus()
+	copy.box:HighlightText()
+end
+
+-------------------------------------------------------------------------------
+-- City strip: what is missing, once per visit
+-------------------------------------------------------------------------------
+local inCity = false
+local function updateStrip(plan)
+	local city = ns.InCity()
+	if not city then dismissed = false end
+	inCity = city
+	local rows = {}
+	for _, g in ipairs(plan and plan.groups or {}) do
+		for _, r in ipairs(g.rows) do if not r.mat then rows[#rows + 1] = r end end
+	end
+	local show = inCity and ns.DB().set.city and not dismissed and #rows > 0 and not (win and win:IsShown()) and not InCombatLockdown()
+	if not show then
+		if strip then strip:Hide() end
+		return
+	end
+	if not strip then
+		strip = CreateFrame("Button", "ConsumatesStrip", UIParent)
+		strip:SetHeight(38)
+		strip:SetPoint("TOP", 0, -140)
+		fillBg(strip, 0.067, 0.047, 0.039, 0.96)
+		EUI.MakeBorder(strip, 0, 0, 0, 1)
+		strip.icons = {}
+		for i = 1, 6 do
+			local t = strip:CreateTexture(nil, "ARTWORK")
+			t:SetSize(34, 34)
+			t:SetPoint("LEFT", 2 + (i - 1) * 36, 0)
+			t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			t.count = EUI.MakeFont(strip, 11, "OUTLINE", 1, 1, 1)
+			t.count:SetPoint("BOTTOMRIGHT", t, -1, 2)
+			strip.icons[i] = t
+		end
+		strip.label = text(strip, 12)
+		strip:SetScript("OnClick", function()
+			dismissed = true
+			strip:Hide()
+			if not (win and win:IsShown()) then ns.Toggle() end
+		end)
+		local x = CreateFrame("Button", nil, strip)
+		x:SetSize(12, 12)
+		x:SetPoint("RIGHT", -8, 0)
+		x:SetNormalTexture(CLOSE)
+		x:SetScript("OnClick", function()
+			dismissed = true
+			strip:Hide()
+		end)
+	end
+	local n = math.min(#rows, 6)
+	for i, t in ipairs(strip.icons) do
+		t:SetShown(i <= n)
+		t.count:SetText(i <= n and rows[i].n or "")
+		if i <= n then t:SetTexture(C_Item.GetItemIconByID(rows[i].id)) end
+	end
+	strip.label:ClearAllPoints()
+	strip.label:SetPoint("LEFT", 2 + n * 36 + 8, 0)
+	strip.label:SetText(("%d missing, %s"):format(#rows, ns.Money(plan.stats.cost)))
+	strip:SetWidth(n * 36 + strip.label:GetStringWidth() + 46)
+	strip:Show()
+end
+
+-------------------------------------------------------------------------------
+-- Start
+-------------------------------------------------------------------------------
+function ns.Start()
+	ns.CleanOrders()
+	launcher = LibStub("LibDataBroker-1.1"):NewDataObject(ADDON, { type = "data source", text = ADDON, icon = ICON,
+		OnClick = function(_, mouse) if mouse == "RightButton" then ns.Toggle("Options") else ns.Toggle() end end,
+		OnTooltipShow = function(tip)
+			local plan = ns.Plan()
+			tip:AddLine(ADDON)
+			if plan then
+				tip:AddLine(("%s, %s: %d/%d stocked"):format(plan.target, plan.raid.name, plan.stats.stocked, plan.stats.total), 1, 1, 1)
+				if plan.stats.cost > 0 then tip:AddLine(ns.Money(plan.stats.cost) .. " to go", 1, 1, 1) end
+			end
+			tip:AddLine("Click: list, right-click: settings", 0.62, 0.6, 0.57)
+		end })
+	LibStub("LibDBIcon-1.0"):Register(ADDON, launcher, ns.DB().minimap)
+	ns.OnChange(function()
+		local plan = ns.Plan()
+		launcher.text = plan and ("%d/%d stocked"):format(plan.stats.stocked, plan.stats.total) or ADDON
+		updateStrip(plan)
+		refresh()
+	end)
+	ns.StartSync()
+	ns.Changed()
+end
+
+SLASH_CONSUMATES1 = "/consumates"
+SlashCmdList.CONSUMATES = function() ns.Toggle() end

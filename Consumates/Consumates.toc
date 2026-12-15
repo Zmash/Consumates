@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: Consumates
+## Notes: Raid consumables: what you need, what you have, and the cheapest way to the rest. Shared with your mates.
+## Author: Zmash
+## Version: 0.1.1
+## Dependencies: EllesmereUI
+## OptionalDeps: Auctionator, Midas, EllesmereUIAuraBuffReminders, Consumates_Sim
+## SavedVariables: ConsumatesDB
+## IconTexture: Interface\Icons\INV_Potion_41
+## X-Update: Zmash/Consumates
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+Lists.lua
+Data.lua
+Plan.lua
+Core.lua
+Sync.lua
+Mail.lua
+Reminder.lua
+Window.lua

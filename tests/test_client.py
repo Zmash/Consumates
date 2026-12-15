@@ -1,0 +1,276 @@
+"""Runs the whole add-on in a fake client: raider, bank character and a mate. Run: python tests/test_client.py"""
+import pathlib, re
+from lupa.lua51 import LuaRuntime
+A = pathlib.Path(__file__).resolve().parent.parent / "Consumates"
+FILES = [l for l in (A / "Consumates.toc").read_text(encoding="utf-8").splitlines() if l.endswith(".lua") and not l.startswith("Libs")]
+
+FAKE = r'''
+now, clock, timers, printed, sent = 1765800000, 100, {}, {}, {}
+time = function() return now end
+date = os.date
+GetTime = function() return clock end
+tinsert, unpack = table.insert, unpack
+print = function(t) printed[#printed + 1] = t end
+local frames = {}
+-- every widget method exists and does nothing, except the ones below
+local W = {}
+W.__index = function(self, key)
+	if W[key] then return W[key] end
+	if type(key) == "string" and key:match("^%u") then return function() end end
+end
+function W:SetScript(n, f) self.scripts[n] = f end
+function W:Show() self.shown = true end
+function W:Hide() self.shown = false end
+function W:SetShown(s) self.shown = s and true or false end
+function W:IsShown() return self.shown end
+function W:IsVisible() return self.shown end
+function W:SetText(t) self.text = t end
+function W:GetText() return self.text end
+function W:GetStringWidth() return #(self.text or "") * 6 end
+function W:GetWidth() return 58 end
+function W:RegisterEvent(e) self.events[e] = true end
+function W:SetWidth(w) assert(w == w and w > 0, "bad width") end
+function W:SetHeight(h) assert(h == h and h > 0, "bad height") end
+function W:SetNormalTexture(t) assert(t ~= nil, "texture is nil") end
+function W:SetItemByID(id) assert(id) end
+local function new() return setmetatable({ scripts = {}, events = {}, shown = true }, W) end
+function W:CreateTexture() return new() end
+function CreateFrame(_, name) local f = new() frames[#frames + 1] = f if name then _G[name] = f end return f end
+function Fire(event, ...) for _, f in ipairs(frames) do if f.events[event] then f.scripts.OnEvent(f, event, ...) end end end
+function Run(seconds)
+	local till = clock + seconds
+	while true do
+		local best for i, t in ipairs(timers) do if t.at <= till and (not best or t.at < timers[best].at) then best = i end end
+		if not best then break end
+		local t = table.remove(timers, best) clock = math.max(clock, t.at) t.fn()
+	end
+	clock = till
+end
+C_Timer = { After = function(s, fn) timers[#timers + 1] = { at = clock + s, fn = fn } end }
+UIParent, GameTooltip, UISpecialFrames, SlashCmdList, ChatFontNormal = new(), new(), {}, {}, {}
+COGS = "cogs"
+EllesmereUI = { COGS_ICON = COGS, MakeFont = function() return new() end, MakeBorder = function() end, GetAccentColor = function() return 0.9, 0.6, 0.5 end,
+	ForeverTalentTrees = function() return 1, 2, { { nodes = 1 }, { nodes = 2 }, { nodes = 3 } } end,
+	TalentTreeGrid = function(_, n) return { a = { row = 1, col = 2, info = { activeRank = n } }, b = { row = 1, col = 1, info = { activeRank = 5 } }, c = { row = 2, col = 1, info = { activeRank = 0 } } } end }
+registered = {}
+LibStub = function(n) return n:find("DataBroker") and { NewDataObject = function(_, name, o) broker = o return o end }
+	or { Register = function(_, n, _, db) assert(db) registered[n] = true end, Show = function() iconShown = true end, Hide = function() iconShown = false end } end
+hooksecurefunc = function(n, f) local old = _G[n] _G[n] = function(...) old(...) f(...) end end
+InCombatLockdown = function() return false end
+Enum = { BagIndex = { Bank = -1, CharacterBankTab_1 = 6, BankBag_1 = 5, Backpack = 0 } }
+NUM_BAG_SLOTS, ATTACHMENTS_MAX_SEND, ATTACHMENTS_MAX_RECEIVE = 4, 12, 16
+-- items: bags[bag][slot] = { id, n }
+bags, SLOTS = {}, 20
+for b = -1, 6 do bags[b] = {} end
+C_Container = {
+	GetContainerNumSlots = function() return SLOTS end,
+	GetContainerNumFreeSlots = function() return 5, 0 end,
+	GetContainerItemInfo = function(b, s) local i = bags[b][s] return i and { itemID = i[1], stackCount = i[2], isLocked = i.locked } or nil end,
+	SplitContainerItem = function(b, s, n) cursor = { bags[b][s][1], n } bags[b][s][2] = bags[b][s][2] - n end,
+	PickupContainerItem = function(b, s) if cursor then bags[b][s], cursor = cursor, nil end end,
+	UseContainerItem = function(b, s)
+		local i = bags[b][s]
+		if SendMailFrame.shown then mail[#mail + 1] = i i.locked = true
+		else for t = 1, SLOTS do if not bags[0][t] then bags[0][t], bags[b][s] = i, nil return end end end
+	end }
+ClearCursor = function() cursor = nil end
+GetCursorInfo = function() return cursor end
+local function count(from, to, id) local n = 0 for b = from, to do for _, i in pairs(bags[b]) do if i[1] == id then n = n + i[2] end end end return n end
+C_Item = { GetItemInfo = function(id) return NAMES[id] or ("Item " .. id) end, GetItemIconByID = function(id) return id end, RequestLoadItemDataByID = function() end,
+	GetItemCount = function(id, bank) return count(0, 4, id) + (bank and count(-1, -1, id) + count(5, 6, id) or 0) end }
+NAMES = { [13452] = "Elixir of the Mongoose", [274275] = "Flask of Natural Precision" }
+-- mail
+mail, inbox, SendMailFrame, SendMailNameEditBox, SendMailSubjectEditBox, MailEditBox = {}, {}, new(), new(), new(), new()
+SendMailFrame.shown = false
+GetSendMailItem = function(i) return mail[i] and NAMES[mail[i][1]] or mail[i] and "x" end
+SendMail = function() end
+function ClickSend() -- what the player does
+	local m = { to = SendMailNameEditBox.text, subject = SendMailSubjectEditBox.text, body = MailEditBox.text, items = {} }
+	for _, i in ipairs(mail) do m.items[#m.items + 1] = { i[1], i[2] } for b = 0, 4 do for s, j in pairs(bags[b]) do if j == i then bags[b][s] = nil end end end end
+	SendMail(m.to, m.subject, m.body) mail, MailEditBox.text = {}, nil
+	Fire("MAIL_SEND_SUCCESS") return m
+end
+GetInboxNumItems = function() return #inbox, #inbox end
+GetInboxHeaderInfo = function(i) local m = inbox[i] return nil, nil, m.from, m.subject, 0, m.cod or 0, 30, #m.items > 0 and #m.items or nil end
+GetInboxText = function(i) opened = (opened or 0) + 1 return inbox[i].body end
+GetInboxItem = function(i, k) local it = inbox[i].items[k] if it then return "x", it[1], 1, it[2] end end
+AutoLootMailItem = function(i) for _, it in ipairs(inbox[i].items) do for t = 1, SLOTS do if not bags[0][t] then bags[0][t] = it break end end end inbox[i].items = {} end
+-- character
+UnitName = function() return ME[1], ME[2] end
+UnitClass = function() return ME.class, ME.class end
+UnitRace = function() return "Orc", "Orc" end
+UnitLevel = function() return ME.level end
+C_SpecializationInfo = { GetSpecialization = function() return ME.spec end }
+GetProfessions = function() return nil, ME.alchemy and 1 end
+GetProfessionInfo = function() return "Alchemie", 1, ME.alchemy, 300, 0, 0, 171 end
+C_SpellBook = { IsSpellKnown = function(id) return ME.spells and ME.spells[id] or false end }
+C_TradeSkillUI = { GetRecipeInfo = function() end, CraftRecipe = function(id, n) crafted = { id, n } end }
+GetInventoryItemLink = function(_, i) if i == 16 then return "|Hitem:647:8487::::::55:1489:::3:1:12723:1:28:5251|h[x]|h" elseif i == 1 then return "|cnIQ2:|Hitem:10187::::::::55:1489:::1:12724|h" end end
+C_AddOns = { GetAddOnMetadata = function() return VERSION or "0.1.0" end }
+-- places
+C_Map = { GetAreaInfo = function(id) return "Area " .. id end }
+GetRealZoneText = function() return ZONE or "Durotar" end
+GetInstanceInfo = function() return RAID or "Kalimdor", RAID and "raid" or "none" end
+GetNumGroupMembers = function() return 10 end
+UnitIsDeadOrGhost = function(u) return tonumber(u:match("%d+")) <= (DEAD or 0) end
+GetMerchantNumItems = function() return 1 end
+GetMerchantItemID = function() return 8925 end
+C_MerchantFrame = { GetItemInfo = function() return { stackCount = 5 } end }
+bought = 0
+BuyMerchantItem = function(_, n) assert(n == nil) bought = bought + 1 end
+-- chat
+NUM_CHAT_WINDOWS = 1
+ChatFrame1 = new()
+JoinTemporaryChannel = function(n) channel = n end
+GetChannelName = function() return channel and 5 or 0 end
+IsInGuild = function() return false end
+IsInGroup = function() return false end
+IsInRaid = function() return false end
+C_ChatInfo = { RegisterAddonMessagePrefix = function() end, SendAddonMessage = function(p, t, c, to) assert(#t <= 255) assert(c == "CHANNEL" and to == 5) sent[#sent + 1] = t end }
+PRICES = { [274275]=319492,[274274]=403375,[274273]=339990,[274276]=390000,[13512]=348915,[13452]=7988,[9206]=10899,[12217]=3458,[250072]=2230,
+	[8928]=800,[8985]=480,[12643]=849,[12404]=896,[248822]=29994,[248823]=13000,[13463]=7499,[13465]=1306,[13466]=1990,[8838]=2215,[8846]=7340 }
+Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(c, id) assert(c) return PRICES[id] end, MultiSearchExact = function(_, names) searched = names end } } }
+ns = {}
+'''
+
+def client(me, db=None, **globs):
+    L = LuaRuntime(unpack_returned_tuples=True)
+    L.execute(FAKE)
+    L.execute("ME = " + me)
+    if db: L.execute("ConsumatesDB = " + db)
+    for k, v in globs.items(): L.globals()[k] = v
+    for f in FILES:
+        L.execute("local s, n = ... ; assert(loadstring(s, n))('Consumates', ns)", (A / f).read_text(encoding="utf-8"), f)
+    L.execute("Fire('PLAYER_LOGIN') Fire('PLAYER_ENTERING_WORLD') Run(1)")
+    return L
+
+def dump(L):
+    L.execute('''function ser(v) if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or tostring(v) end
+        local t = {} for k, x in pairs(v) do t[#t+1] = "[" .. ser(k) .. "]=" .. ser(x) end return "{" .. table.concat(t, ",") .. "}" end''')
+    return L.eval("ser(ConsumatesDB)")
+
+RAIDER = '{ "Rook", "Marsh", class = "ROGUE", level = 60, spec = 2 }'
+BANK = '{ "Penny", "Marsh", class = "MAGE", level = 5, spec = 1 }'
+SMITH = '{ "Brew", "Smith", class = "SHAMAN", level = 60, spec = 2, alchemy = 300, spells = { [17571] = true, [1293561] = true } }'
+txt = lambda L: L.eval('''(function() local t = {} local function w(f) for k, v in pairs(f) do if type(v) == "table" and k ~= "scripts" and v.text then t[#t+1] = tostring(v.text) end end end
+    for _, b in ipairs(ConsumatesWindow.body and {ConsumatesWindow.foot, ConsumatesWindow.raid, ConsumatesWindow.profile, ConsumatesWindow.focus} or {}) do w(b) end return table.concat(t, "|") end)()''')
+
+# raider: opens, every tab draws, choices work
+L = client(RAIDER)
+E, X = L.eval, L.execute
+assert E("ns.Me()") == "Rook Marsh" and E("ns.Target()") == "Rook Marsh"
+assert E("ns.Char().sim") == "SIM1;Rook Marsh;ROGUE;Orc;60;51-52-53;head=10187:0:12724,main_hand=647:8487:12723;" + ",".join(f"{a}:{b}:{c}" for a, b, c in
+    [(13452, 6, 4), (9206, 6, 4), (12217, 12, 6), (250072, 20, 16), (8928, 8, 8), (8985, 8, 8), (12643, 8, 8), (12404, 8, 8)]), E("ns.Char().sim")
+X("SlashCmdList.CONSUMATES()")
+for page in ("Shopping", "Orders", "Recipes", "Sim", "Options", "Shopping"):
+    X(f"ns.Toggle('{page}')")
+assert "Damage" in txt(L) and "Barrow Deeps" in txt(L), txt(L)
+assert E("ns.Plan().rows[1].id") == 274275
+X("ConsumatesWindow.focus.scripts.OnClick(ConsumatesWindow.focus) ConsumatesWindow.raid.scripts.OnClick(ConsumatesWindow.raid)")
+assert E("ns.Char().focus.barrow") == "Safe" and E("ns.Raid().key") == "onyxia"
+X("ConsumatesWindow.profile.scripts.OnClick(ConsumatesWindow.profile)")
+assert E("ns.Plan().rows[1].on") is False
+X("ConsumatesWindow.slots[1].scripts.OnClick(ConsumatesWindow.slots[1])")
+assert E("ns.Plan().rows[1].on") is True, "the flask can be switched on in Cheap"
+X("ns.DB().raid = 'hyjal' ns.Char().profile = 'Normal' ns.Char().focus = {}")
+# the strip: in the city, once per visit
+X("ConsumatesWindow:Hide() ZONE = 'Area 1637' Fire('ZONE_CHANGED_NEW_AREA') Run(1)")
+assert E("ConsumatesStrip.shown") is True
+X("ConsumatesStrip.scripts.OnClick(ConsumatesStrip) ConsumatesWindow:Hide() Fire('ZONE_CHANGED_NEW_AREA') Run(1)")
+assert E("ConsumatesStrip.shown") is False
+X("ZONE = nil Fire('ZONE_CHANGED_NEW_AREA') Run(1) ZONE = 'Area 1637' Fire('ZONE_CHANGED_NEW_AREA') Run(1)")
+assert E("ConsumatesStrip.shown") is True
+# auction house, vendor
+X("ns.Toggle('Shopping') Fire('AUCTION_HOUSE_SHOW') Run(1) ConsumatesWindow.foot.main.run()")
+assert E("#searched") >= 8
+X("Fire('AUCTION_HOUSE_CLOSED')")
+# early deaths
+X("RAID = 'Hyjal Summit' for i = 1, 5 do Fire('ENCOUNTER_START') if i > 2 then Fire('PLAYER_DEAD') end Fire('ENCOUNTER_END') end Run(1)")
+assert E("ns.SuggestSafe(ns.Char(), 'hyjal')")[0] is True
+X("DEAD = 8 for i = 1, 10 do Fire('ENCOUNTER_START') Fire('PLAYER_DEAD') Fire('ENCOUNTER_END') end RAID = nil")
+assert E("ns.SuggestSafe(ns.Char(), 'hyjal')")[0] is False, "a wipe is not an early death"
+# reminders, the player's own entry stays
+X("_EABR_AceDB = { profile = { forever = { customConsumables = { { itemID = 13452 }, { itemID = 5 } } } } } ns.ApplyReminder(true) list = _EABR_AceDB.profile.forever.customConsumables")
+assert E("list[1].itemID") == 13452 and E("list[1].buffSpellID") is None and E("#list") == 6, E("#list")
+assert E("list[3].itemID") == 274275 and E("list[3].buffSpellID") == 1293742 and E("list[3].instance") == "raid"
+X("ns.ApplyReminder(false)")
+assert E("#list") == 2
+
+# the bank character of the same account: sees what the raider needs and mails it over
+X("bags[0][1] = { 13452, 1 } bags[-1][1] = { 9206, 2 } Fire('BANKFRAME_OPENED') Run(1) Fire('BANKFRAME_CLOSED')")
+B = client(BANK, dump(L))
+B.execute("bags[0][1] = { 13452, 20 } bags[6][1] = { 9206, 9 } Fire('BAG_UPDATE_DELAYED') Run(1) ns.Toggle()")
+assert B.eval("ns.Target()") == "Rook Marsh" and B.eval("ConsumatesWindow.title.text") == "For Rook Marsh"
+kinds = lambda C: {(C.eval(f"ns.Plan().groups[{i}].kind"), C.eval(f"ns.Plan().groups[{i}].name")) for i in range(1, C.eval("#ns.Plan().groups") + 1)}
+assert ("Mail", "Rook Marsh") in kinds(B) and ("Bank", None) in kinds(B), kinds(B)
+B.execute("Fire('BANKFRAME_OPENED') Run(1) ConsumatesWindow.foot.main.run()")
+assert B.eval("bags[6][1]") is None, "taken out of the bank"
+B.execute("Fire('BANKFRAME_CLOSED') Fire('BAG_UPDATE_DELAYED') SendMailFrame.shown = true Fire('MAIL_SHOW') Run(1) ConsumatesWindow.foot.main.run() Run(5) m = ClickSend() Run(1)")
+got = {B.eval(f"m.items[{i}][1]"): B.eval(f"m.items[{i}][2]") for i in range(1, B.eval("#m.items") + 1)}
+assert B.eval("m.to") == "Rook Marsh" and got == {13452: 5, 9206: 4} and B.eval("m.body") is None, got
+assert ("Mail", "Rook Marsh") not in kinds(B), "what is on its way is not planned again"
+L2 = client(RAIDER, dump(B))
+assert ("Mailbox", None) in kinds(L2), "the raider sees it waiting in the mailbox"
+
+# a mate with Alchemy: found by itself, gets an order, crafts it and sends it back
+Z = client(SMITH)
+Z.execute("Run(20)")
+assert Z.eval("sent[1]").startswith("Q:0.1.0:Brew Smith:"), Z.eval("sent[1]")
+R = client(RAIDER)
+R.execute("Run(20)")
+hello = Z.eval("sent[1]")
+R.globals().ns.OnMessage("Consumates", hello, "CHANNEL", "Someone Else-PvE")
+assert R.eval("next(ns.DB().mates)") is None, "a stranger cannot speak for a mate"
+R.globals().ns.OnMessage("Consumates", hello, "CHANNEL", "Brew Smith-PvE")
+assert R.eval("ns.DB().mates['Brew Smith'].items[274275]") is True
+R.execute("Run(10)")
+assert R.eval("sent[#sent]").startswith("K:"), "a question is answered"
+assert ("Order", "Brew Smith") in kinds(R)
+R.execute("ns.Toggle('Orders') ConsumatesWindow.foot.second.run()")
+assert R.eval("ConsumatesCopy.box.text").startswith("CRAFT for Rook Marsh\n1x Flask") or "Mongoose" in R.eval("ConsumatesCopy.box.text")
+R.execute('''bags[0] = { {13465,20}, {13466,20}, {8925,20} } Fire('BAG_UPDATE_DELAYED') SendMailFrame.shown = true Fire('MAIL_SHOW') Run(1)
+ns.Toggle('Orders') ConsumatesWindow.foot.main.run() Run(8) m = ClickSend() Run(1)''')
+body = R.eval("m.body")
+assert R.eval("m.to") == "Brew Smith" and R.eval("m.subject") == "Consumates"
+assert re.fullmatch(r"CRAFT for Rook Marsh\n6x Elixir of the Mongoose\n\nCM1:C:\w+:Rook Marsh:13452x6", body), body
+items = [(R.eval(f"m.items[{i}][1]"), R.eval(f"m.items[{i}][2]")) for i in range(1, R.eval("#m.items") + 1)]
+assert sorted(items) == [(8925, 6), (13465, 12), (13466, 12)], items
+assert all(not (R.eval(f"ns.Plan().stats.missing[{i}].id") == 13452) for i in range(1, R.eval("#ns.Plan().stats.missing") + 1))
+Z.globals().BODY = body
+Z.execute('''NAMES[1] = nil inbox = { { from = "Auction", subject = "Sold", body = "x", items = {} },
+  { from = "Rook Marsh", subject = "Consumates", body = BODY, items = { {13465,12}, {13466,12}, {8925,6} } } } opened = 0
+Fire('MAIL_SHOW') Fire('MAIL_INBOX_UPDATE') Run(1) ns.Toggle('Orders')''')
+assert Z.eval("opened") == 1, "other mails are not opened"
+assert Z.eval("ns.Char().mail[13465]") is None, "an order's mats are not stock"
+oid = Z.eval("next(ns.DB().orders)")[0]
+Z.execute("ConsumatesWindow.foot.main.run() Run(3) Fire('BAG_UPDATE_DELAYED') Run(1)")
+assert Z.eval(f"ns.DB().orders['{oid}'].state") == "got" and Z.eval("ns.Reserved()[13465]") == 12
+assert Z.eval("sent[#sent]") == f"O:{oid}:got"
+R.globals().ns.OnMessage("Consumates", Z.eval("sent[#sent]"), "CHANNEL", "Brew Smith-PvE")
+assert R.eval(f"ns.DB().sent['{oid}'].state") == "got"
+Z.execute("bags[0] = { { 13452, 6 } } Fire('BAG_UPDATE_DELAYED') Run(1) ConsumatesWindow.foot.main.run() Run(1) SendMailFrame.shown = true ConsumatesWindow.foot.main.run() Run(5) m = ClickSend() Run(1)")
+assert Z.eval("m.to") == "Rook Marsh" and Z.eval("m.body").startswith("DONE for Rook Marsh\n6x Elixir of the Mongoose"), Z.eval("m.body")
+R.globals().BODY = Z.eval("m.body")
+R.execute("inbox = { { from = 'Brew Smith', subject = 'Consumates', body = BODY, items = { {13452,6} } } } Fire('MAIL_INBOX_UPDATE') Run(1)")
+assert R.eval("next(ns.DB().sent)") is None and R.eval("ns.Char().mail[13452]") == 6
+# COD is refused, broken mail ignored
+Z.globals().BODY = body.replace(oid, "zz9")
+Z.execute("crafted = nil inbox = { { from = 'Bad', subject = 'Consumates', body = BODY, cod = 99, items = { {13465,12} } }, { from = 'Bad', subject = 'Consumates', body = 'CM1:C:x:y:1x1', items = {} } } Fire('MAIL_INBOX_UPDATE') Run(1) ns.TakeMats('zz9') Run(3)")
+assert Z.eval("ns.DB().orders.zz9.state") == "mail" and Z.eval("#inbox[1].items") == 1
+# crafting
+Z.execute("ns.DB().orders = {} bags[0] = { {13465,5}, {13466,5}, {8925,5} } Fire('BAG_UPDATE_DELAYED') Fire('MAIL_CLOSED') Fire('TRADE_SKILL_SHOW') Run(1) ns.Toggle('Shopping') ConsumatesWindow.foot.main.run()")
+assert Z.eval("crafted[1]") == 17571 and Z.eval("crafted[2]") == 2, "only as many as the bags allow"
+Z.execute("Fire('TRADE_SKILL_CLOSE') Fire('MERCHANT_SHOW') Run(1) ConsumatesWindow.foot.main.run()")
+assert Z.eval("bought") >= 1
+# version notice, sim values
+R.globals().ns.OnMessage("Consumates", "K:0.2.0:Brew Smith:", "CHANNEL", "Brew Smith")
+assert "0.2.0" in R.eval("printed[#printed]")
+assert E("ns.IsNewer('0.10.0', '0.9.9')") and not E("ns.IsNewer('0.1.0', '0.1.0')")
+X("ConsumatesSim = { ['Rook Marsh|ROGUE'] = { export = ns.Char().sim, version = '1.0.63', base = 800, Normal = 900, Cheap = 850, dps = { [13512] = 60, [13452] = 20 } } } ns.Toggle('Sim')")
+assert E("ns.Plan().rows[1].id") == 13512 and E("ns.SimFor('Rook Marsh').stale") is False
+X("_G.GetInventoryItemLink = function(_, i) if i == 1 then return '|Hitem:1:|h' end end Fire('PLAYER_EQUIPMENT_CHANGED') Run(1)")
+assert E("ns.SimFor('Rook Marsh').stale") is True
+# a low character without any raider
+N = client(BANK)
+N.execute("ns.Toggle() ns.Toggle('Orders') ns.Toggle('Options') ns.Toggle('Recipes') ns.Toggle('Sim')")
+print("client ok")
