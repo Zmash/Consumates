@@ -49,7 +49,7 @@ end
 C_Timer = { After = function(s, fn) timers[#timers + 1] = { at = clock + s, fn = fn } end }
 UIParent, GameTooltip, UISpecialFrames, SlashCmdList, ChatFontNormal = new(), new(), {}, {}, {}
 COGS = "cogs"
-EllesmereUI = { COGS_ICON = COGS, MakeFont = function() return new() end, MakeBorder = function() end, GetAccentColor = function() return 0.9, 0.6, 0.5 end,
+EllesmereUI = { COGS_ICON = COGS, ShowContextMenu = function(_, items, opts) assert(opts.below) menu = items end, MakeFont = function() return new() end, MakeBorder = function() end, GetAccentColor = function() return 0.9, 0.6, 0.5 end,
 	ForeverSpecGroupTalents = function(group) if group == 1 and ME.spec then return { lead = ME.spec } end end,
 	ForeverTalentTrees = function() return 1, 2, { { nodes = 1 }, { nodes = 2 }, { nodes = 3 } } end,
 	TalentTreeGrid = function(_, n) return { a = { row = 1, col = 2, info = { activeRank = n } }, b = { row = 1, col = 1, info = { activeRank = 5 } }, c = { row = 2, col = 1, info = { activeRank = 0 } } } end }
@@ -79,7 +79,8 @@ C_Container = {
 ClearCursor = function() cursor = nil end
 GetCursorInfo = function() return cursor end
 local function count(from, to, id) local n = 0 for b = from, to do for _, i in pairs(bags[b]) do if i[1] == id then n = n + i[2] end end end return n end
-C_Item = { GetItemInfo = function(id) return NAMES[id] or ("Item " .. id) end, GetItemIconByID = function(id) return id end, RequestLoadItemDataByID = function() end,
+C_Item = { GetItemInfoInstant = function(link) local id = tonumber(tostring(link):match("item:(%d+)")) return id, "", "", "", 1, WEAPON and WEAPON[id] and 2 or id == 647 and 2 or 4, WEAPON and WEAPON[id] or 8 end,
+	GetItemInfo = function(id) return NAMES[id] or ("Item " .. id) end, GetItemIconByID = function(id) return id end, RequestLoadItemDataByID = function() end,
 	GetItemCount = function(id, bank) return count(0, 4, id) + (bank and count(-1, -1, id) + count(5, 6, id) or 0) end }
 NAMES = { [13452] = "Elixir of the Mongoose", [274275] = "Flask of Natural Precision" }
 -- mail
@@ -156,22 +157,26 @@ RAIDER = '{ "Rook", "Marsh", class = "ROGUE", level = 60, spec = 2 }'
 BANK = '{ "Penny", "Marsh", class = "MAGE", level = 5, spec = 1 }'
 SMITH = '{ "Brew", "Smith", class = "SHAMAN", level = 60, spec = 2, alchemy = 300, spells = { [17571] = true, [1293561] = true } }'
 txt = lambda L: L.eval('''(function() local t = {} local function w(f) for k, v in pairs(f) do if type(v) == "table" and k ~= "scripts" and v.text then t[#t+1] = tostring(v.text) end end end
-    for _, b in ipairs(ConsumatesWindow.body and {ConsumatesWindow.foot, ConsumatesWindow.raid, ConsumatesWindow.profile, ConsumatesWindow.focus} or {}) do w(b) end return table.concat(t, "|") end)()''')
+    for _, b in ipairs(ConsumatesWindow.body and {ConsumatesWindow.foot, ConsumatesWindow.buyer, ConsumatesWindow.raid, ConsumatesWindow.profile, ConsumatesWindow.focus} or {}) do w(b) end return table.concat(t, "|") end)()''')
 
 # raider: opens, every tab draws, choices work
 L = client(RAIDER)
 E, X = L.eval, L.execute
 assert E("ns.Me()") == "Rook Marsh" and E("ns.Target()") == "Rook Marsh"
 assert E("ns.Char().sim") == "SIM1;Rook Marsh;ROGUE;Orc;60;51-52-53;head=10187:0:12724,main_hand=647:8487:12723;" + ",".join(f"{a}:{b}:{c}" for a, b, c in
-    [(13452, 6, 4), (9206, 6, 4), (12217, 12, 6), (13934, 20, 16), (8928, 8, 8), (8985, 8, 8), (12643, 8, 8), (12404, 8, 8), (13446, 5, 5)]), E("ns.Char().sim")
+    [(13452, 6, 4), (9206, 6, 4), (12217, 12, 6), (13934, 20, 16), (8928, 8, 8), (8985, 8, 8), (12404, 8, 8), (13446, 5, 5)]), E("ns.Char().sim")
 X("SlashCmdList.CONSUMATES()")
 for page in ("Shopping", "Orders", "Recipes", "Sim", "Options", "Shopping"):
     X(f"ns.Toggle('{page}')")
-assert "Damage" in txt(L) and "Barrow Deeps" in txt(L), txt(L)
+assert "Most damage" in txt(L) and "Barrow Deeps" in txt(L) and "Everything" in txt(L) and "Rook Marsh, Combat" in txt(L), txt(L)
+def pick(L, field, entry):  # opens the dropdown and clicks an entry
+    L.execute(f"ConsumatesWindow.{field}.scripts.OnClick(ConsumatesWindow.{field}) picked = nil for _, i in ipairs(menu) do if i.text == '{entry}' then picked = i end end picked.onClick()")
 assert E("ns.Plan().rows[1].id") == 274275
-X("ConsumatesWindow.focus.scripts.OnClick(ConsumatesWindow.focus) ConsumatesWindow.raid.scripts.OnClick(ConsumatesWindow.raid)")
+pick(L, "focus", "Survive"); pick(L, "raid", "Onyxia's Lair".replace("'", "\\'")); pick(L, "hours", "2 hours")
+assert E("ns.Plan().rows[2].need") == 3 and "Survive" not in txt(L), "the goal is kept per raid"
+pick(L, "hours", "4 hours")
 assert E("ns.Char().focus.barrow") == "Safe" and E("ns.Raid().key") == "onyxia"
-X("ConsumatesWindow.profile.scripts.OnClick(ConsumatesWindow.profile)")
+pick(L, "profile", "Save gold")
 assert E("ns.Plan().rows[1].on") is False
 X("ConsumatesWindow.slots[1].scripts.OnClick(ConsumatesWindow.slots[1])")
 assert E("ns.Plan().rows[1].on") is True, "the flask can be switched on in Cheap"
@@ -203,7 +208,7 @@ assert E("#list") == 2
 X("bags[0][1] = { 13452, 1 } bags[-1][1] = { 9206, 2 } Fire('BANKFRAME_OPENED') Run(1) Fire('BANKFRAME_CLOSED')")
 B = client(BANK, dump(L))
 B.execute("bags[0][1] = { 13452, 20 } bags[6][1] = { 9206, 9 } Fire('BAG_UPDATE_DELAYED') Run(1) ns.Toggle()")
-assert B.eval("ns.Target()") == "Rook Marsh" and B.eval("ConsumatesWindow.title.text") == "For Rook Marsh"
+assert B.eval("ns.Target()") == "Rook Marsh" and B.eval("ConsumatesWindow.buyer.label.text") == "Rook Marsh, Combat"
 kinds = lambda C: {(C.eval(f"ns.Plan().groups[{i}].kind"), C.eval(f"ns.Plan().groups[{i}].name")) for i in range(1, C.eval("#ns.Plan().groups") + 1)}
 assert ("Mail", "Rook Marsh") in kinds(B) and ("Bank", None) in kinds(B), kinds(B)
 B.execute("Fire('BANKFRAME_OPENED') Run(1) ConsumatesWindow.foot.main.run()")
@@ -227,7 +232,7 @@ assert R.eval("next(ns.DB().mates)") is None, "a stranger cannot speak for a mat
 R.globals().ns.OnMessage("Consumates", hello, "CHANNEL", "Brew Smith-PvE")
 assert R.eval("ns.DB().mates['Brew Smith'].items[274275]") is True
 R.execute("Run(10)")
-assert R.eval("sent[#sent]").startswith("K:"), "a question is answered"
+assert R.eval("sent[#sent - 1]").startswith("K:") and R.eval("sent[#sent]").startswith("N:Rook Marsh:"), "a question is answered"
 assert ("Order", "Brew Smith") in kinds(R)
 R.execute("ns.Toggle('Orders') ConsumatesWindow.foot.second.run()")
 assert R.eval("ConsumatesCopy.box.text").startswith("CRAFT for Rook Marsh\n1x Flask") or "Mongoose" in R.eval("ConsumatesCopy.box.text")
@@ -248,8 +253,9 @@ assert Z.eval("ns.Char().mail[13465]") is None, "an order's mats are not stock"
 oid = Z.eval("next(ns.DB().orders)")[0]
 Z.execute("ConsumatesWindow.foot.main.run() Run(3) Fire('BAG_UPDATE_DELAYED') Run(1)")
 assert Z.eval(f"ns.DB().orders['{oid}'].state") == "got" and Z.eval("ns.Reserved()[13465]") == 12
-assert Z.eval("sent[#sent]") == f"O:{oid}:got"
-R.globals().ns.OnMessage("Consumates", Z.eval("sent[#sent]"), "CHANNEL", "Brew Smith-PvE")
+told = Z.eval("(function() for i = #sent, 1, -1 do if sent[i]:find('^O:') then return sent[i] end end end)()")
+assert told == f"O:{oid}:got"
+R.globals().ns.OnMessage("Consumates", told, "CHANNEL", "Brew Smith-PvE")
 assert R.eval(f"ns.DB().sent['{oid}'].state") == "got"
 Z.execute("bags[0] = { { 13452, 6 } } Fire('BAG_UPDATE_DELAYED') Run(1) ConsumatesWindow.foot.main.run() Run(1) SendMailFrame.shown = true ConsumatesWindow.foot.main.run() Run(5) m = ClickSend() Run(1)")
 assert Z.eval("m.to") == "Rook Marsh" and Z.eval("m.body").startswith("DONE for Rook Marsh\n6x Elixir of the Mongoose"), Z.eval("m.body")
@@ -301,6 +307,40 @@ def spec(lead):
     T.execute(f"ME.spec = {lead} Fire('PLAYER_TALENT_UPDATE')")
     return T.eval("ns.Char().spec")
 assert (spec(2), spec("nil"), spec(3), spec(1)) == ("ENHANCEMENT", "ENHANCEMENT", "RESTORATION", None)
+# shopping for a mate: Brew says what is missing, Rook buys it, keeps what is Rook's own, and mails the rest
+M, K = client(SMITH), client(RAIDER)
+M.execute("Run(40)"); K.execute("Run(20)")
+need = M.eval("sent[#sent]")
+assert need.startswith("N:Brew Smith:") and len(need) < 250, need
+said = lambda text, who="Brew Smith-PvE": K.globals().ns.OnMessage("Consumates", text, "CHANNEL", who)
+said(need, "Someone Else-PvE")
+assert K.eval("next(ns.DB().mates)") is None
+said(M.eval("ns.KnownMessage('K')")); said(need)
+assert K.eval("ns.DB().mates['Brew Smith'].items[13452]") is True, "what is missing does not wipe the recipes"
+K.execute("ns.Toggle('Orders')"); pick(K, "buyer", "Brew Smith")
+assert K.eval("ConsumatesWindow.buyer.label.text") == "Brew Smith" and K.eval("ConsumatesWindow.raid.shown") is False
+need_of = lambda id: K.eval(f"(function() for _, r in ipairs(ns.MatePlan('Brew Smith').rows) do if r.id == {id} then return r.need end end end)()")
+sent_to = lambda: K.eval("(function() for _, g in ipairs(ns.MatePlan('Brew Smith').groups) do if g.kind == 'Mail' then return g.rows[1].id, g.rows[1].n, #g.rows end end end)()")
+assert need_of(9206) == 6 and sent_to() is None
+K.execute("bags[0] = { { 9206, 6 } } Fire('BAG_UPDATE_DELAYED') Run(1)")
+assert sent_to() is None, "my own elixirs stay mine"
+K.execute("bags[0] = { { 9206, 6 }, { 9206, 4 } } Fire('BAG_UPDATE_DELAYED') SendMailFrame.shown = true Fire('MAIL_SHOW') Run(1)")
+assert sent_to() == (9206, 4, 1)
+K.execute("ConsumatesWindow.foot.main.run() Run(5) m = ClickSend() Fire('BAG_UPDATE_DELAYED') Run(1)")
+assert K.eval("m.to") == "Brew Smith" and K.eval("m.items[1][2]") == 4 and K.eval("ns.DB().mates['Brew Smith'].mail[9206]") == 4
+assert sent_to() is None and K.eval("ConsumatesDB.chars['Brew Smith']") is None
+said(need.replace("73qx6", "73qx2"))
+assert need_of(9206) == 2 and K.eval("ns.DB().mates['Brew Smith'].mail[9206]") is None, "arrived: no longer on its way"
+said("N:Brew Smith:73qx999,1x5,zzzzzzx2,x"); assert K.eval("#ns.DB().mates['Brew Smith'].need") == 0, "nonsense is ignored"
+pick(K, "buyer", "Rook Marsh, Combat")
+assert K.eval("ConsumatesWindow.raid.shown") is True
+K.execute("ns.DB().set.share = false"); assert K.eval("ns.NeedMessage()") == "N:Rook Marsh:"
+# stones follow the weapons
+def weapons(main, off):
+    K.execute(f"WEAPON = {{ [1] = {main}, [2] = {off} }} GetInventoryItemLink = function(_, i) return i == 16 and '|Hitem:1:|h' or i == 17 and '|Hitem:2:|h' or nil end Fire('PLAYER_EQUIPMENT_CHANGED') Run(1)")
+    return K.eval("(function() local n = {} for _, r in ipairs(ns.Plan().rows) do n[r.id] = r.need end return n[12404], n[12643] end)()")
+assert (weapons(15, 7), weapons(4, 7), weapons(4, 13)) == ((16, None), (8, 8), (None, 16))
+assert ",12643:16:16" in K.eval("ns.Char().sim") and "12404" not in K.eval("ns.Char().sim")
 # a low character without any raider
 N = client(BANK)
 N.execute("ns.Toggle() ns.Toggle('Orders') ns.Toggle('Options') ns.Toggle('Recipes') ns.Toggle('Sim')")

@@ -1,5 +1,6 @@
 -- Mates find each other: everyone running the add-on tells the others what they can craft and
--- which version they have. Only recipes and version, never stock or gold.
+-- which version they have. On top, unless switched off, what is missing from their own list, so a mate
+-- can shop for them. Never gold or other items.
 -- Whispers do not always arrive in Forever, so guild, group and a hidden channel carry it;
 -- the last answer is kept, so a mate's recipes also count while they are offline.
 local ADDON, ns = ...
@@ -49,9 +50,46 @@ function ns.KnownMessage(kind)
 	return ("%s:%s:%s:%s"):format(kind, version(), ns.Me(), table.concat(ids, ","))
 end
 
+-- N:name:item x amount,...: what this raider is still missing; nothing while shopping for somebody else
+function ns.NeedMessage()
+	local plan, list = ns.Plan(), {}
+	if not plan or plan.target ~= ns.Me() then return nil end
+	for _, it in ipairs(ns.DB().set.share and plan.stats.missing or {}) do list[#list + 1] = ns.Base36(it.id) .. "x" .. it.n end
+	return ("N:%s:%s"):format(ns.Me(), table.concat(list, ","))
+end
+
+local NEED_DELAY = 20 -- buying twenty things in a row is one message
+local needSent, needWaits
+local function shareNeed()
+	local text = ns.NeedMessage()
+	if text then
+		needSent = text
+		send(text)
+	end
+end
+
 function ns.ShareRecipes(kind)
 	lastSent = GetTime()
 	send(ns.KnownMessage(kind or "K"))
+	shareNeed()
+end
+
+-- What arrived there is no longer on its way
+local function arrived(mate, need)
+	local now = {}
+	for _, it in ipairs(need) do now[it.id] = it.n end
+	for _, it in ipairs(mate.need or {}) do
+		local got = it.n - (now[it.id] or 0)
+		if got > 0 and mate.mail then
+			local off = ns.Recipes[it.id] and ns.MatsFor({ { id = it.id, n = got } }) or {}
+			off[it.id] = got
+			for id, n in pairs(off) do
+				local left = (mate.mail[id] or 0) - n
+				mate.mail[id] = left > 0 and left or nil
+			end
+		end
+	end
+	mate.need = need
 end
 
 -- O:id:state: how far a mate's order is
@@ -64,6 +102,20 @@ function ns.OnMessage(prefix, text, _, sender)
 	local from = ns.Plain(sender)
 	if from:find(ns.Plain(ns.Me()), 1, true) == 1 then return end
 	local db = ns.DB()
+	local needy, wants = text:match("^N:([^:|]+):([%w,]*)$")
+	if needy then
+		if #needy > 60 or from:find(ns.Plain(needy), 1, true) ~= 1 then return end
+		local need = {}
+		for part in wants:gmatch("[^,]+") do
+			local id, n = part:match("^(%w+)x(%d+)$")
+			id, n = id and tonumber(id, 36), tonumber(n)
+			if id and ns.TrackedItems()[id] and n > 0 and n <= 100 and #need < 20 then need[#need + 1] = { id = id, n = n } end
+		end
+		local mate = db.mates[needy] or { items = {} }
+		db.mates[needy], mate.seen = mate, time()
+		arrived(mate, need)
+		return ns.Changed()
+	end
 	local kind, theirs, name, list = text:match("^([KQ]):([%d%.]+):([^:|]+):([%w,]*)$")
 	if kind then
 		-- the name in the message must be the sender's own
@@ -73,7 +125,8 @@ function ns.OnMessage(prefix, text, _, sender)
 			local id = tonumber(part, 36)
 			if id and ns.Recipes[id] then items[id] = true end
 		end
-		db.mates[name] = { items = items, seen = time(), version = theirs }
+		local mate = db.mates[name] or {}
+		db.mates[name], mate.items, mate.seen, mate.version = mate, items, time(), theirs
 		if kind == "Q" and not answering then -- several questions at once get one answer
 			answering = true
 			C_Timer.After(math.random() * ANSWER_JITTER, function()
@@ -106,6 +159,14 @@ local function joinChannel()
 end
 
 function ns.StartSync()
+	ns.OnChange(function()
+		if needWaits or ns.NeedMessage() == needSent then return end
+		needWaits = true
+		C_Timer.After(NEED_DELAY, function()
+			needWaits = false
+			if ns.NeedMessage() ~= needSent then shareNeed() end
+		end)
+	end)
 	C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
 	C_Timer.After(JOIN_DELAY, function()
 		joinChannel()

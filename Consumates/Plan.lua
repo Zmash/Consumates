@@ -26,7 +26,7 @@ function ns.PickFlask(spec, raid, focus, price, sim, total)
 	return best and best.id
 end
 
--- opts: spec, raid, profile ("Normal"/"Cheap"), focus ("Damage"/"Safe"), hours, off = { [key] = bool }, price, sim, total
+-- opts: spec, raid, profile ("Normal"/"Cheap"), focus ("Damage"/"Safe"), hours, off = { [key] = bool }, price, sim, total, stones
 -- returns { { id, need, key, on } }; key is the item id, or "flask"
 function ns.BuildList(opts)
 	local rows, off = {}, opts.off or {}
@@ -41,7 +41,7 @@ function ns.BuildList(opts)
 	local listed = {} -- Safe and the raid can name an item the list already has
 	local function addAll(list)
 		for _, e in ipairs(list or {}) do
-			local amount = cheap and e[3] or e[2]
+			local amount = ns.Amount(e[1], cheap and e[3] or e[2], opts.stones)
 			if amount > 0 and not listed[e[1]] then
 				listed[e[1]] = true
 				add(e[1], math.max(1, math.ceil(amount * opts.hours / 4)), e[1])

@@ -536,10 +536,12 @@ partial class Engine {
 
     static string Number(double n) { return n.ToString("0.0", CultureInfo.InvariantCulture); }
 
+    bool sameStone; // both weapons take the same stone, else weightstone in the main hand and sharpening stone in the other
+
     double Sim(string template, IEnumerable<int> ids, string bonus = "") {
         var slots = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var id in ids.Where(Items.ContainsKey))
-            foreach (var slot in Items[id][0].Split(' ')) slots[slot] = slots.ContainsKey(slot) ? slots[slot] + ", " + Items[id][1] : Items[id][1];
+            foreach (var slot in (sameStone && (id == 12404 || id == 12643) ? "mh_imbue oh_imbue" : Items[id][0]).Split(' ')) slots[slot] = slots.ContainsKey(slot) ? slots[slot] + ", " + Items[id][1] : Items[id][1];
         File.WriteAllText(Data + "/run.siml", template.Replace("{{bonus}}", bonus).Replace("{{consumables}}", string.Join("\n", slots.Select(s => "  " + s.Key + " " + s.Value))), Utf8);
         using (var p = Process.Start(Quiet(SimExe, "sim --infile \"" + Data + "/run.siml\""))) {
             var errors = new StringBuilder();
@@ -579,6 +581,7 @@ partial class Engine {
         var list = x[7].Split(',').Select(e => e.Split(':').Select(int.Parse).ToArray()).ToList();
         var normal = list.Where(e => e[1] > 0).Select(e => e[0]).ToList();
         var cheap = list.Where(e => e[2] > 0).Select(e => e[0]).ToList();
+        sameStone = normal.Contains(12404) != normal.Contains(12643);
 
         Simming = x[1];
         Changed();

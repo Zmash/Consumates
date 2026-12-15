@@ -6,6 +6,9 @@ class Change {
 
     public static readonly Change[] Log = {
         new Change("0.4.0", "Also for Mac", "The companion runs on macOS too, with its icon in the menu bar."),
+        new Change("0.4.0", "Shop for a mate", "Pick your mate under Shopping for and buy, craft and mail what is missing there. Both need this version. The add-on's settings switch off what others see of your list."),
+        new Change("0.4.0", "Clearer window", "Labelled dropdowns for raid, time, budget and goal, and square icons."),
+        new Change("0.4.0", "Rogue stones fit the weapons", "Sharpening stones for blades, weightstones for maces and fist weapons, enough for both hands. The list holds for all three talent trees."),
         new Change("0.3.3", "Starts again after an update", "It no longer stumbles over its own helper, and it tells you if something goes wrong."),
         new Change("0.3.2", "Your gear reaches the sim", "The add-on now recognises your spec by your talent points. Before, no gear was saved on Forever."),
         new Change("0.3.2", "Check now answers", "The button shows that it is checking, and next to it stands when it last did."),

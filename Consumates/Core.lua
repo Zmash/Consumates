@@ -7,7 +7,7 @@ local CITIES = { 1637, 1638, 1497, 1519, 1537, 1657 } -- area ids: Orgrimmar, Th
 local EARLY_DEATH_PULLS, EARLY_DEATH_SHARE = 5, 0.5
 
 ns.ADDON = ADDON
-ns.DEFAULTS = { city = true, learn = false, order = true, minSaving = 5000, reminder = false }
+ns.DEFAULTS = { city = true, learn = false, order = true, share = true, minSaving = 5000, reminder = false }
 
 function ns.Print(text) print("|cfff0a984" .. ADDON .. "|r " .. text) end
 function ns.Secret(v) return issecretvalue and issecretvalue(v) or false end
@@ -149,7 +149,10 @@ function ns.SimExport(spec)
 	if #gear == 0 then return nil end
 	table.sort(gear)
 	local list = {}
-	for _, e in ipairs(ns.Lists[spec]) do list[#list + 1] = e[1] .. ":" .. e[2] .. ":" .. e[3] end
+	for _, e in ipairs(ns.Lists[spec]) do
+		local normal, cheap = ns.Amount(e[1], e[2], db.chars[me].stones), ns.Amount(e[1], e[3], db.chars[me].stones)
+		if normal + cheap > 0 then list[#list + 1] = e[1] .. ":" .. normal .. ":" .. cheap end
+	end
 	return table.concat({ "SIM1", me, spec, race, UnitLevel("player"), ok and talents or "",
 		table.concat(gear, ","), table.concat(list, ",") }, ";")
 end
@@ -207,7 +210,22 @@ local function currentSpec(known)
 	if not specs then return nil end
 	local build = EllesmereUI.ForeverSpecGroupTalents(C_SpecializationInfo.GetActiveSpecGroup() or 1)
 	if not build or not build.lead then return known end
-	return specs[build.lead]
+	return specs[build.lead], ns.TREES[class][build.lead]
+end
+
+local BLUNT = { [4] = true, [5] = true, [10] = true, [13] = true } -- weapon subclasses: maces, staves, fist weapons
+local function stones(known)
+	local n
+	for _, slot in ipairs({ 16, 17 }) do
+		local link = GetInventoryItemLink("player", slot)
+		local class, subclass = select(6, C_Item.GetItemInfoInstant(link or 0))
+		if class == 2 then
+			n = n or { [12404] = 0, [12643] = 0 }
+			local id = BLUNT[subclass] and 12643 or 12404
+			n[id] = n[id] + 1
+		end
+	end
+	return n or known
 end
 
 function ns.IsRaider(c) return c ~= nil and c.spec ~= nil and c.level >= RAIDER_LEVEL end
@@ -219,8 +237,14 @@ function ns.Raiders()
 	return list
 end
 
--- Whom this character shops for: itself when it raids, else the chosen or first raider
+-- Whom this character shops for: the one chosen this session, else itself when it raids, else the last chosen or first raider
+local chosen
+function ns.ChooseTarget(name)
+	chosen, db.target = name, name
+	ns.Changed()
+end
 function ns.Target()
+	if ns.IsRaider(db.chars[chosen]) then return chosen end
 	if ns.IsRaider(db.chars[me]) then return me end
 	if ns.IsRaider(db.chars[db.target]) then return db.target end
 	return ns.Raiders()[1]
@@ -255,10 +279,37 @@ function ns.Plan()
 	local c, raid, sim = db.chars[target], ns.Raid(), ns.SimFor(target)
 	local focus = c.focus[raid.key] or "Damage"
 	local rows = ns.BuildList({ spec = c.spec, raid = raid, profile = c.profile, focus = focus, hours = c.hours,
-		off = c.off[c.profile], price = ns.Price, sim = sim and sim.dps, total = sim and sim.Normal })
+		off = c.off[c.profile], price = ns.Price, sim = sim and sim.dps, total = sim and sim.Normal, stones = c.stones })
 	local groups, orders, stats = ns.MakePlan({ rows = rows, target = target, viewer = me, chars = db.chars, crafters = ns.Crafters(),
 		price = ns.Price, minSaving = db.set.minSaving, reserved = ns.Reserved(), sent = ns.SentItems(target) })
 	return { target = target, char = c, raid = raid, focus = focus, rows = rows, groups = groups, orders = orders, stats = stats, sim = sim }
+end
+
+-- Shopping for a mate: what their add-on said is missing, bought, crafted and mailed by this character.
+-- What this character needs itself stays out of it.
+local MAILED_DAYS = 3
+function ns.MatePlan(name)
+	local mate, own = db.mates[name], ns.Plan()
+	if not (mate and mate.need) then return nil end
+	local rows, mine, free = {}, db.chars[me], { bags = {}, bank = {}, mail = {} }
+	mate.off = mate.off or {}
+	for _, it in ipairs(mate.need) do rows[#rows + 1] = { id = it.id, need = it.n, key = it.id, on = not mate.off[it.id] } end
+	for _, where in ipairs({ "bags", "mail" }) do for id, n in pairs(mine[where]) do free[where][id] = n end end
+	for _, row in ipairs(own and own.rows or {}) do
+		if row.on then
+			local keep = row.need - (mine.bank[row.id] or 0)
+			for _, where in ipairs({ "bags", "mail" }) do
+				local n = math.max(0, math.min(keep, free[where][row.id] or 0))
+				if n > 0 then free[where][row.id], keep = free[where][row.id] - n, keep - n end
+			end
+		end
+	end
+	local coming = time() - (mate.mailed or 0) < MAILED_DAYS * 86400 and mate.mail or {}
+	local c = { bags = {}, bank = {}, mail = coming, pulls = {}, focus = {}, off = { Normal = mate.off }, profile = "Normal", hours = 4, level = 60 }
+	local groups, orders, stats = ns.MakePlan({ rows = rows, target = name, viewer = me, chars = { [me] = free, [name] = c },
+		crafters = { [me] = ns.Crafters()[me], [name] = { own = true, items = mate.items } },
+		price = ns.Price, reserved = ns.Reserved() })
+	return { target = name, mate = mate, char = c, raid = ns.Raid(), focus = "Damage", rows = rows, groups = groups, orders = orders, stats = stats }
 end
 
 -- One rebuild for a burst of events
@@ -315,7 +366,8 @@ end
 local function updateChar()
 	local c = db.chars[me]
 	local _, class = UnitClass("player")
-	c.class, c.level, c.spec = class, UnitLevel("player"), currentSpec(c.spec)
+	local spec, tree = currentSpec(c.spec)
+	c.class, c.level, c.spec, c.tree, c.stones = class, UnitLevel("player"), spec, tree or spec and c.tree, stones(c.stones)
 	if ns.IsRaider(c) then c.sim = ns.SimExport(c.spec) or c.sim end
 end
 

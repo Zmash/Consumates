@@ -24,15 +24,15 @@ ns.Lists = {
 		{ 13444, 10, 10 }, -- Major Mana Potion
 		{ 20520, 10, 10 }, -- Dark Rune
 	},
-	ROGUE = {
+	ROGUE = { -- the same for all three trees: Archon's top picks do not differ
 		{ 13452, 6, 4 }, -- Elixir of the Mongoose
 		{ 9206, 6, 4 }, -- Elixir of Greater Strength
 		{ 12217, 12, 6 }, -- Dragonbreath Chili
 		{ 13934, 20, 16 }, -- Mightfish Steak
 		{ 8928, 8, 8 }, -- Instant Poison VI
 		{ 8985, 8, 8 }, -- Deadly Poison IV
-		{ 12643, 8, 8 }, -- Dense Weightstone
-		{ 12404, 8, 8 }, -- Dense Sharpening Stone
+		{ 12643, 8, 8 }, -- Dense Weightstone, see ns.Stones
+		{ 12404, 8, 8 }, -- Dense Sharpening Stone, see ns.Stones
 		{ 13446, 5, 5 }, -- Major Healing Potion
 	},
 	RESTORATION = {
@@ -45,6 +45,13 @@ ns.Lists = {
 		{ 20520, 10, 6 }, -- Dark Rune
 	},
 }
+
+-- Listed per weapon: maces and fist weapons take weightstones, blades sharpening stones.
+-- How many of each a rogue wears comes from the gear; until that is known, two blades.
+ns.Stones = { [12404] = 2, [12643] = 0 }
+function ns.Amount(id, amount, stones)
+	return ns.Stones[id] and amount * ((stones or ns.Stones)[id] or 0) or amount
+end
 
 -- Added in Safe, and in Onyxia's Lair whatever the focus (her breath and Deep Breath are fire)
 ns.Safe = {
@@ -68,4 +75,5 @@ ns.Flasks = {
 }
 
 -- class file name + talent tree with the most points -> list
+ns.TREES = { SHAMAN = { "Elemental", "Enhancement", "Restoration" }, ROGUE = { "Assassination", "Combat", "Subtlety" } }
 ns.SPECS = { SHAMAN = { [2] = "ENHANCEMENT", [3] = "RESTORATION" }, ROGUE = { "ROGUE", "ROGUE", "ROGUE" } }

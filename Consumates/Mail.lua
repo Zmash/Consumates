@@ -173,12 +173,13 @@ function ns.FillDelivery(id)
 		sent = function() ns.SetOrderState(id, "done") end })
 end
 
--- What this character holds for another one of the account
+-- What this character holds for another one of the account, or for a mate
 function ns.FillOwn(to, rows)
 	local need = {}
 	for _, r in ipairs(rows) do need[r.id] = (need[r.id] or 0) + r.n end
 	fill({ to = to, need = need, sent = function()
-		local c = ns.Char(to)
+		local c = ns.DB().chars[to] or ns.DB().mates[to]
+		c.mail, c.mailed = c.mail or {}, time()
 		for id, n in pairs(need) do c.mail[id] = (c.mail[id] or 0) + n end
 	end })
 end

@@ -4,17 +4,29 @@ local EUI = EllesmereUI
 
 local W, ROW, ICON = 316, 21, "Interface\\Icons\\INV_Potion_41"
 local CLOSE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
+local ARROW = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png"
 local ACCENT, DIM, GREEN, AMBER = { 0.94, 0.66, 0.52 }, { 0.62, 0.6, 0.57 }, { 0.37, 0.83, 0.54 }, { 1, 0.77, 0.42 }
 local TABS = { "Shopping", "Orders", "Recipes", "Sim" }
 local SETTINGS = {
 	{ "city", "City reminder", "Once per visit, only if something is missing" },
 	{ "order", "Orders to mates", "Compare prices with what mates can craft" },
+	{ "share", "Mates can shop for you", "Others with Consumates see what you are missing" },
 	{ "learn", "Plan with recipes I could learn", "Otherwise only recipes you know" },
 	{ "reminder", "EllesmereUI reminders", "This list's buffs, in raids only" },
 	{ "minimap", "Minimap icon", "" },
 }
 
+-- The list's choices: stored value, name on screen, what it means
+local RAIDS, HOURS = {}, {}
+for i, raid in ipairs(ns.Raids) do RAIDS[i] = { raid.key, raid.name } end
+for i = 2, 5 do HOURS[i - 1] = { i, i .. " hours" } end
+local BUDGET = { { "Normal", "Everything", "All that helps, flask included" }, { "Cheap", "Save gold", "No flask, cheaper and fewer elixirs" } }
+local GOAL = { { "Damage", "Most damage", "The flask with the most DPS" }, { "Safe", "Survive", "Health flask, Fortitude and healing potions" } }
+local GOAL_HEALER = { { "Damage", "Most healing", "The flask for healing" }, GOAL[2] }
+local GRID, SLOT = 8, 38 -- icons per row, width of one with its gap
+
 local win, strip, copy, launcher
+local mate -- the mate this window shops for, or nil
 local tab, dismissed = "Shopping", false
 local refresh
 
@@ -245,6 +257,7 @@ local pages = {}
 
 function pages.Shopping(plan)
 	local c, n = plan.char, 0
+	win.shown = plan
 	for i, row in ipairs(plan.rows) do
 		local b = win.slots[i]
 		if not b then break end
@@ -261,12 +274,12 @@ function pages.Shopping(plan)
 		b.dps = plan.sim and plan.sim.dps and plan.sim.dps[row.id]
 		b:Show()
 	end
-	y = y + 6 + math.ceil(n / 5) * 44 + 4
+	if n > 0 then y = y + 6 + math.ceil(n / GRID) * SLOT + 2 end
 
 	local suggest, deaths, pulls = ns.SuggestSafe(c, plan.raid.key)
 	if suggest then
 		local b = line()
-		b.left:SetText(("Early deaths: %d of %d pulls. Try Safe?"):format(deaths, pulls))
+		b.left:SetText(("Early deaths: %d of %d pulls. Try Survive?"):format(deaths, pulls))
 		b.left:SetTextColor(unpack(AMBER))
 		b.hover = true
 		b.run = function() c.focus[plan.raid.key] = "Safe"; refresh() end
@@ -293,7 +306,7 @@ function pages.Shopping(plan)
 			end
 		end
 	end
-	if #plan.groups == 0 then heading("Nothing missing. Have a good raid!") end
+	if #plan.groups == 0 then heading(plan.mate and "Nothing left to do for " .. plan.target .. "." or "Nothing missing. Have a good raid!") end
 	footer(plan.stats.cost > 0 and ns.Money(plan.stats.cost) .. " to go" or "", action, run)
 end
 
@@ -343,13 +356,13 @@ function pages.Orders(plan)
 			second, runSecond = "Copy text", function() ns.ShowCopy(ns.OrderText(o, plan.target)) end
 		end
 	end
-	for name, mate in pairs(db.mates) do
+	for name, m in pairs(db.mates) do
 		local n = 0
-		for _ in pairs(mate.items) do n = n + 1 end
+		for _ in pairs(m.items) do n = n + 1 end
 		local b = line()
 		b.left:SetText(name)
 		b.left:SetTextColor(unpack(DIM))
-		b.right:SetText(("%d recipes, seen %s"):format(n, date("%d.%m.", mate.seen)))
+		b.right:SetText(("%d recipes, seen %s"):format(n, date("%d.%m.", m.seen)))
 		b.right:SetTextColor(unpack(DIM))
 		any = true
 	end
@@ -399,8 +412,7 @@ function pages.Sim(plan)
 		return footer("WoWSims Forever, wowsims.com")
 	end
 	local b = line()
-	b.left:SetText("No consumables " .. sim.base)
-	b.right:SetText(("Normal %d, Cheap %d DPS"):format(sim.Normal, sim.Cheap))
+	b.left:SetText(("Nothing %d, %s %d, %s %d DPS"):format(sim.base, BUDGET[1][2]:lower(), sim.Normal, BUDGET[2][2]:lower(), sim.Cheap))
 	if plan.char.level < 60 then
 		local s = line()
 		s.left:SetText("You are level " .. plan.char.level .. ". WoWSims counts everyone as 60.")
@@ -465,9 +477,84 @@ local function button(parent, run)
 	return b
 end
 
-local function nextOf(list, current)
-	for i, v in ipairs(list) do if v == current then return list[i % #list + 1] end end
-	return list[1]
+local function nameOf(list, value)
+	for _, o in ipairs(list) do if o[1] == value then return o[2] end end
+	return value
+end
+
+-- A labelled field that opens EllesmereUI's menu. items() gives the menu's entries.
+local function dropdown(label, x, row, width, items)
+	local b = CreateFrame("Button", nil, win.bar)
+	b:SetSize(width, 22)
+	b:SetPoint("TOPLEFT", x, -4 - row * 25)
+	fillBg(b, 0.067, 0.047, 0.039, 1)
+	EUI.MakeBorder(b, 1, 1, 1, 0.12)
+	b.wash = fillBg(b, 1, 1, 1, 0.06)
+	b.wash:SetDrawLayer("BACKGROUND", 1)
+	b.wash:Hide()
+	b.name = text(b, 11, DIM)
+	b.name:SetPoint("LEFT", 7, 0)
+	b.name:SetText(label)
+	b.arrow = b:CreateTexture(nil, "ARTWORK")
+	b.arrow:SetSize(10, 10)
+	b.arrow:SetPoint("RIGHT", -6, 0)
+	b.arrow:SetTexture(ARROW)
+	b.label = text(b, 12, nil, "RIGHT")
+	b.label:SetPoint("RIGHT", b.arrow, "LEFT", -5, 0)
+	b.label:SetPoint("LEFT", b.name, "RIGHT", 6, 0)
+	b:SetScript("OnEnter", function() b.wash:Show() end)
+	b:SetScript("OnLeave", function() b.wash:Hide() end)
+	b:SetScript("OnClick", function() EUI.ShowContextMenu(b, items(), { below = true, minWidth = width }) end)
+	return b
+end
+
+-- entries for a list of choices; current() and pick(value)
+local function choices(list, current, pick)
+	return function()
+		local items = {}
+		for i, o in ipairs(type(list) == "function" and list() or list) do
+			items[i] = { text = o[2], desc = o[3], noLoc = true, isActive = o[1] == current(), onClick = function()
+				pick(o[1])
+				ns.Changed()
+				refresh()
+			end }
+		end
+		return items
+	end
+end
+
+local function who(name)
+	local c = ns.DB().chars[name]
+	return c and c.tree and name .. ", " .. c.tree or name
+end
+
+local function never() return true end
+local function buyers()
+	local items = {}
+	for _, name in ipairs(ns.Raiders()) do
+		items[#items + 1] = { text = who(name), noLoc = true, isActive = not mate and name == ns.Target(), onClick = function()
+			mate = nil
+			ns.ChooseTarget(name)
+			refresh()
+		end }
+	end
+	local names = {}
+	for name in pairs(ns.DB().mates) do names[#names + 1] = name end
+	table.sort(names)
+	if #items > 0 then items[1 + #items] = "---" end
+	for _, name in ipairs(names) do
+		local m = ns.DB().mates[name]
+		items[#items + 1] = { text = name, noLoc = true, isActive = name == mate, isDisabled = not m.need and never or nil,
+			desc = not m.need and "Needs a newer " .. ADDON or #m.need == 0 and "Nothing missing" or ("Missing %d items, as of %s"):format(#m.need, date("%d.%m. %H:%M", m.seen)),
+			onClick = function()
+				mate, tab = name, "Shopping"
+				refresh()
+			end }
+	end
+	if #names == 0 then
+		items[#items + 1] = { text = "No mates yet", desc = "They show up once you were both online with " .. ADDON, noLoc = true, isDisabled = never }
+	end
+	return items
 end
 
 local function createWindow()
@@ -521,42 +608,29 @@ local function createWindow()
 		win.tabs[name] = b
 	end
 
-	-- raid, profile, focus, hours
 	win.bar = CreateFrame("Frame", nil, win)
-	win.bar:SetSize(W, 26)
+	win.bar:SetSize(W, 80)
 	win.bar:SetPoint("TOPLEFT", 0, -52)
 	fillBg(win.bar, 0.118, 0.106, 0.086, 1)
-	local function choice(width, anchor, x, run)
-		local b = button(win.bar, run)
-		b:SetSize(width, 26)
-		b:SetPoint(anchor, x, 0)
-		return b
-	end
 	local function target() return ns.Char(ns.Target()) end
-	win.raid = choice(112, "LEFT", 4, function()
-		ns.DB().raid = nextOf(ns.Raids, ns.Raid()).key
-		ns.Changed()
-		refresh()
-	end)
-	win.profile = choice(58, "LEFT", 122, function() target().profile = nextOf({ "Normal", "Cheap" }, target().profile); ns.Changed(); refresh() end)
-	win.focus = choice(62, "LEFT", 184, function()
-		local f, key = target().focus, ns.Raid().key
-		f[key] = nextOf({ "Damage", "Safe" }, f[key] or "Damage")
-		ns.Changed()
-		refresh()
-	end)
-	win.hours = choice(40, "RIGHT", -6, function() target().hours = nextOf({ 2, 3, 4, 5 }, target().hours); ns.Changed(); refresh() end)
+	local half, right = (W - 20) / 2, (W - 20) / 2 + 12
+	win.buyer = dropdown("Shopping for", 8, 0, W - 16, buyers)
+	win.raid = dropdown("Raid", 8, 1, half, choices(RAIDS, function() return ns.Raid().key end, function(v) ns.DB().raid = v end))
+	win.hours = dropdown("Raid time", right, 1, half, choices(HOURS, function() return target().hours end, function(v) target().hours = v end))
+	win.profile = dropdown("Budget", 8, 2, half, choices(BUDGET, function() return target().profile end, function(v) target().profile = v end))
+	win.focus = dropdown("Goal", right, 2, half, choices(function() return target().spec == "RESTORATION" and GOAL_HEALER or GOAL end,
+		function() return target().focus[ns.Raid().key] or "Damage" end, function(v) target().focus[ns.Raid().key] = v end))
 
 	win.body = CreateFrame("Frame", nil, win)
 	win.body:SetWidth(W)
 	win.slots = {}
-	for i = 1, 15 do
+	for i = 1, 24 do
 		local b = CreateFrame("Button", nil, win.body)
-		b:SetSize(58, 42)
-		b:SetPoint("TOPLEFT", 8 + (i - 1) % 5 * 60.5, -6 - math.floor((i - 1) / 5) * 44)
+		b:SetSize(SLOT - 4, SLOT - 4)
+		b:SetPoint("TOPLEFT", 8 + (i - 1) % GRID * SLOT, -6 - math.floor((i - 1) / GRID) * SLOT)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
 		b.icon:SetAllPoints()
-		b.icon:SetTexCoord(0.08, 0.92, 0.2, 0.8)
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		b.bar = b:CreateTexture(nil, "OVERLAY")
 		b.bar:SetPoint("BOTTOMLEFT")
 		b.bar:SetPoint("BOTTOMRIGHT")
@@ -566,10 +640,10 @@ local function createWindow()
 		b.fill:SetPoint("BOTTOMLEFT")
 		b.fill:SetHeight(3)
 		b.fill:SetColorTexture(0.18, 0.68, 0.36)
-		b.count = EUI.MakeFont(b, 12, "OUTLINE", 1, 1, 1)
+		b.count = EUI.MakeFont(b, 11, "OUTLINE", 1, 1, 1)
 		b.count:SetPoint("BOTTOMRIGHT", -2, 4)
 		b:SetScript("OnClick", function(self)
-			local c = target()
+			local c = win.shown.char
 			c.off[c.profile][self.row.key] = self.row.on
 			ns.Changed()
 			refresh()
@@ -603,7 +677,8 @@ end
 
 function refresh()
 	if not win or not win:IsShown() then return end
-	local plan = ns.Plan()
+	local plan = tab == "Shopping" and mate and ns.MatePlan(mate) or ns.Plan()
+	local forMate = plan and plan.mate
 	used, y = 0, 0
 	for _, b in ipairs(win.slots) do b:Hide() end
 	for name, b in pairs(win.tabs) do
@@ -613,17 +688,22 @@ function refresh()
 		b.under:SetColorTexture(accent())
 		b.label:SetTextColor(unpack(on and { 1, 1, 1 } or DIM))
 	end
-	local withBar = plan ~= nil and tab ~= "Options"
+	local withBar = tab ~= "Options" and (plan ~= nil or next(ns.DB().mates) ~= nil)
+	local top = not withBar and 56 or (forMate or not plan) and 84 or 134
 	win.bar:SetShown(withBar)
+	win.bar:SetHeight(top - 54)
+	for _, b in ipairs({ win.raid, win.hours, win.profile, win.focus }) do b:SetShown(plan ~= nil and not forMate) end
 	win.body:ClearAllPoints()
-	win.body:SetPoint("TOPLEFT", 0, withBar and -78 or -56)
+	win.body:SetPoint("TOPLEFT", 0, -top)
 	if plan then
-		win.title:SetText(plan.target == ns.Me() and ADDON or "For " .. plan.target)
+		win.buyer.label:SetText(who(plan.target))
 		win.raid.label:SetText(plan.raid.name)
-		win.profile.label:SetText(plan.char.profile)
-		win.focus.label:SetText(plan.focus)
+		win.profile.label:SetText(nameOf(BUDGET, plan.char.profile))
+		win.focus.label:SetText(nameOf(plan.char.spec == "RESTORATION" and GOAL_HEALER or GOAL, plan.focus))
 		win.focus.label:SetTextColor(unpack(plan.focus == "Safe" and GREEN or { 1, 1, 1 }))
-		win.hours.label:SetText(plan.char.hours .. "h")
+		win.hours.label:SetText(nameOf(HOURS, plan.char.hours))
+	else
+		win.buyer.label:SetText("Choose")
 	end
 	if plan or tab == "Options" or tab == "Orders" then
 		pages[tab](plan)
@@ -633,7 +713,7 @@ function refresh()
 	end
 	for i = used + 1, #lines do lines[i]:Hide() end
 	win.body:SetHeight(y)
-	win:SetHeight(y + (withBar and 78 or 56) + 4)
+	win:SetHeight(y + top + 4)
 end
 
 function ns.Toggle(page)
@@ -707,6 +787,7 @@ local function updateStrip(plan)
 		strip:SetScript("OnClick", function()
 			dismissed = true
 			strip:Hide()
+			mate = nil -- the strip shows the own list
 			if not (win and win:IsShown()) then ns.Toggle() end
 		end)
 		local x = CreateFrame("Button", nil, strip)
