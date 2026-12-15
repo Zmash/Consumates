@@ -83,6 +83,8 @@ class CompanionApp : Application {
         var theme = new FluentTheme();
         theme.Palettes[ThemeVariant.Dark] = new ColorPaletteResources { Accent = Color.Parse("#dca77f"), RegionColor = Color.Parse("#111111") };
         Styles.Add(theme);
+        // dark text on the light accent
+        foreach (var state in new[] { "", "PointerOver", "Pressed" }) Resources["AccentButtonForeground" + state] = Brush.Parse("#111111");
     }
 
     public override void OnFrameworkInitializationCompleted() {
@@ -198,7 +200,7 @@ class CompanionWindow : Window {
 
     Button Act(string text, Action click, bool main = false) {
         var b = new Button { Content = text, VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, Tag = text };
-        if (main) { b.Classes.Add("accent"); b.Foreground = Back; }
+        if (main) b.Classes.Add("accent");
         b.Click += (s, e) => click();
         return b;
     }
