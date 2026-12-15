@@ -28,9 +28,13 @@ function W:SetText(t) self.text = t end
 function W:GetText() return self.text end
 function W:GetStringWidth() return #(self.text or "") * 6 end
 function W:GetWidth() return 58 end
+function W:SetPoint(...) self.point = { ... } end
+function W:GetTop() return 700 end
+function W:GetLeft() return 100 end
+function W:GetVerticalScroll() return 30 end
 function W:RegisterEvent(e) self.events[e] = true end
 function W:SetWidth(w) assert(w == w and w > 0, "bad width") end
-function W:SetHeight(h) assert(h == h and h > 0, "bad height") end
+function W:SetHeight(h) assert(h == h and h > 0, "bad height") self.height = h end
 function W:SetNormalTexture(t) assert(t ~= nil, "texture is nil") end
 function W:SetItemByID(id) assert(id) end
 local function new() return setmetatable({ scripts = {}, events = {}, shown = true }, W) end
@@ -49,7 +53,7 @@ end
 C_Timer = { After = function(s, fn) timers[#timers + 1] = { at = clock + s, fn = fn } end }
 UIParent, GameTooltip, UISpecialFrames, SlashCmdList, ChatFontNormal = new(), new(), {}, {}, {}
 COGS = "cogs"
-EllesmereUI = { COGS_ICON = COGS, ShowContextMenu = function(_, items, opts) assert(opts.below) menu = items end, MakeFont = function() return new() end, MakeBorder = function() end, GetAccentColor = function() return 0.9, 0.6, 0.5 end,
+EllesmereUI = { COGS_ICON = COGS, AttachSmoothScrollbar = function() return function() end, function(v) scrolled = v end end, ShowContextMenu = function(_, items, opts) assert(opts.below) menu = items end, MakeFont = function() return new() end, MakeBorder = function() end, GetAccentColor = function() return 0.9, 0.6, 0.5 end,
 	ForeverSpecGroupTalents = function(group) if group == 1 and ME.spec then return { lead = ME.spec } end end,
 	ForeverTalentTrees = function() return 1, 2, { { nodes = 1 }, { nodes = 2 }, { nodes = 3 } } end,
 	TalentTreeGrid = function(_, n) return { a = { row = 1, col = 2, info = { activeRank = n } }, b = { row = 1, col = 1, info = { activeRank = 5 } }, c = { row = 2, col = 1, info = { activeRank = 0 } } } end }
@@ -168,6 +172,12 @@ assert E("ns.Char().sim") == "SIM1;Rook Marsh;ROGUE;Orc;60;51-52-53;head=10187:0
 X("SlashCmdList.CONSUMATES()")
 for page in ("Shopping", "Orders", "Recipes", "Sim", "Options", "Shopping"):
     X(f"ns.Toggle('{page}')")
+heights = {}  # the top edge stays put on every page
+for page in ("Orders", "Recipes", "Sim", "Options", "Shopping"):
+    X(f"ns.Toggle('{page}')"); heights[page] = E("ConsumatesWindow.height")
+    assert [E(f"ConsumatesWindow.point[{i}]") for i in (1, 3, 4, 5)] == ["TOPLEFT", "BOTTOMLEFT", 100, 700] and heights[page] <= 700 and E("scrolled") == 0, page
+assert len(set(heights.values())) > 2, heights
+X("Fire('BAG_UPDATE_DELAYED') Run(1)"); assert E("scrolled") == 30, "the same page keeps its place"
 assert "Most damage" in txt(L) and "Barrow Deeps" in txt(L) and "Everything" in txt(L) and "Rook Marsh, Combat" in txt(L), txt(L)
 def pick(L, field, entry):  # opens the dropdown and clicks an entry
     L.execute(f"ConsumatesWindow.{field}.scripts.OnClick(ConsumatesWindow.{field}) picked = nil for _, i in ipairs(menu) do if i.text == '{entry}' then picked = i end end picked.onClick()")

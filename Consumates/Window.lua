@@ -5,15 +5,16 @@ local EUI = EllesmereUI
 local W, ROW, ICON = 316, 21, "Interface\\Icons\\INV_Potion_41"
 local CLOSE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
 local ARROW = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png"
-local ACCENT, DIM, GREEN, AMBER = { 0.94, 0.66, 0.52 }, { 0.62, 0.6, 0.57 }, { 0.37, 0.83, 0.54 }, { 1, 0.77, 0.42 }
+local CIRCLE = "Interface\\AddOns\\EllesmereUI\\media\\rounded\\circle-32.tga"
+local ACCENT, DIM, GREEN, AMBER = { 0.94, 0.66, 0.52 }, { 1, 1, 1, 0.53 }, { 0.37, 0.83, 0.54 }, { 1, 0.77, 0.42 }
 local TABS = { "Shopping", "Orders", "Recipes", "Sim" }
 local SETTINGS = {
 	{ "city", "City reminder", "Once per visit, only if something is missing" },
 	{ "order", "Orders to mates", "Compare prices with what mates can craft" },
-	{ "share", "Mates can shop for you", "Others with Consumates see what you are missing" },
+	{ "share", "Mates can shop for you", "Others see what you are missing" },
 	{ "learn", "Plan with recipes I could learn", "Otherwise only recipes you know" },
 	{ "reminder", "EllesmereUI reminders", "This list's buffs, in raids only" },
-	{ "minimap", "Minimap icon", "" },
+	{ "minimap", "Minimap icon", "Click: list, right-click: settings" },
 }
 
 -- The list's choices: stored value, name on screen, what it means
@@ -24,6 +25,7 @@ local BUDGET = { { "Normal", "Everything", "All that helps, flask included" }, {
 local GOAL = { { "Damage", "Most damage", "The flask with the most DPS" }, { "Safe", "Survive", "Health flask, Fortitude and healing potions" } }
 local GOAL_HEALER = { { "Damage", "Most healing", "The flask for healing" }, GOAL[2] }
 local GRID, SLOT = 8, 38 -- icons per row, width of one with its gap
+local FOOT, LEAST = 38, 160 -- height of the footer, and of the scrolled part at least
 
 local win, strip, copy, launcher
 local mate -- the mate this window shops for, or nil
@@ -43,6 +45,13 @@ local function text(parent, size, color, justify)
 	return f
 end
 
+local function tooltip(owner, title, body)
+	GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+	GameTooltip:SetText(title, 1, 1, 1)
+	if body then GameTooltip:AddLine(body, 1, 1, 1, true) end
+	GameTooltip:Show()
+end
+
 local function fillBg(frame, r, g, b, a)
 	local t = frame:CreateTexture(nil, "BACKGROUND")
 	t:SetAllPoints()
@@ -50,16 +59,24 @@ local function fillBg(frame, r, g, b, a)
 	return t
 end
 
+-- EllesmereUI's own window colours
+local function panel(frame)
+	fillBg(frame, 0.069, 0.058, 0.047, 0.97)
+	EUI.MakeBorder(frame, 1, 1, 1, 0.15)
+end
+
 function ns.Money(copper)
 	copper = math.floor(copper + 0.5)
 	local g, s = math.floor(copper / 10000), math.floor(copper % 10000 / 100)
 	if g == 0 and s == 0 then return copper .. "|cffb87333c|r" end
+	if s == 0 then return g .. "|cffffd100g|r" end
 	return (g > 0 and g .. "|cffffd100g|r " or "") .. s .. "|cffa8a8a8s|r"
 end
 
 -------------------------------------------------------------------------------
 -- A pool of lines, rebuilt from top to bottom on every refresh
 -------------------------------------------------------------------------------
+local COLUMN = 80 -- right edge of the middle column, so numbers stand below each other
 local lines, used, y = {}, 0, 0
 
 local function line(height)
@@ -67,7 +84,7 @@ local function line(height)
 	local b = lines[used]
 	if not b then
 		b = CreateFrame("Button", nil, win.body)
-		b.bg = fillBg(b, 0.16, 0.15, 0.13, 1)
+		b.bg = fillBg(b, 1, 1, 1, 0.06)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
 		b.icon:SetSize(17, 17)
 		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -77,7 +94,7 @@ local function line(height)
 			if self.item then
 				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 				GameTooltip:SetItemByID(self.item)
-				if self.tip then GameTooltip:AddLine(self.tip, 0.94, 0.66, 0.52, true) end
+				if self.tip then GameTooltip:AddLine(self.tip, accent()) end
 				GameTooltip:Show()
 			end
 		end)
@@ -95,11 +112,17 @@ local function line(height)
 	b.item, b.tip, b.run, b.hover, b.keepBg = nil, nil, nil, false, false
 	b.bg:Hide()
 	b.icon:Hide()
+	if b.track then
+		for _, t in ipairs(b.track) do t:Hide() end
+		b.knob:Hide()
+		b.knob:ClearAllPoints()
+	end
 	for _, f in ipairs({ b.left, b.mid, b.right }) do f:SetText(""); f:ClearAllPoints() end
 	b.right:SetPoint("RIGHT", -8, 0)
-	b.mid:SetPoint("RIGHT", b.right, "LEFT", -6, 0)
+	b.mid:SetPoint("RIGHT", -COLUMN, 0)
 	b.left:SetPoint("LEFT", 8, 0)
 	b.left:SetPoint("RIGHT", b.mid, "LEFT", -4, 0)
+	b.left:SetWordWrap(false)
 	b.left:SetTextColor(1, 1, 1)
 	b.mid:SetTextColor(unpack(DIM))
 	b.right:SetTextColor(1, 1, 1)
@@ -107,8 +130,11 @@ local function line(height)
 	return b
 end
 
-local function heading(label, here)
-	local b = line()
+local function heading(label, here, unit)
+	local b = line(24)
+	b.left:SetPoint("RIGHT", -8, 0)
+	b.right:SetText(unit or "")
+	b.right:SetTextColor(unpack(DIM))
 	b.left:SetText(label)
 	if here then b.left:SetTextColor(accent()) else b.left:SetTextColor(unpack(DIM)) end
 end
@@ -126,6 +152,36 @@ local function itemLine(id, label, mid, right, run, tip)
 	return b
 end
 
+-- EllesmereUI's switch: a pill in the accent colour with a white knob. Its own one sits in the options, which load later.
+local function switch(b)
+	if not b.track then
+		b.track = {}
+		for i, part in ipairs({ { 8, 0, 0.5 }, { 16 }, { 8, 0.5, 1 } }) do
+			local t = b:CreateTexture(nil, "ARTWORK")
+			t:SetSize(part[1], 16)
+			if part[2] then
+				t:SetTexture(CIRCLE)
+				t:SetTexCoord(part[2], part[3], 0, 1)
+			else t:SetColorTexture(1, 1, 1, 1) end
+			t:SetPoint("LEFT", b, "RIGHT", ({ -44, -36, -20 })[i], 0)
+			b.track[i] = t
+		end
+		b.knob = b:CreateTexture(nil, "OVERLAY")
+		b.knob:SetSize(12, 12)
+		b.knob:SetTexture(CIRCLE)
+	end
+	return function(on)
+		local red, green, blue = accent()
+		for _, t in ipairs(b.track) do
+			if on then t:SetVertexColor(red, green, blue, 0.75) else t:SetVertexColor(0.267, 0.267, 0.267, 0.65) end
+			t:Show()
+		end
+		b.knob:SetVertexColor(1, 1, 1, on and 1 or 0.5)
+		b.knob:SetPoint("LEFT", b, "RIGHT", on and -26 or -42, 0)
+		b.knob:Show()
+	end
+end
+
 local function note(label)
 	local b = line(34)
 	b.left:SetPoint("RIGHT", -8, 0)
@@ -136,8 +192,7 @@ end
 
 -- Footer: a text on the left, up to two buttons on the right
 local function footer(label, main, run, second, runSecond)
-	win.foot:ClearAllPoints()
-	win.foot:SetPoint("TOPLEFT", 0, -y - 4)
+	win.foot:SetShown(main ~= nil or (label or "") ~= "")
 	win.foot.label:SetText(label or "")
 	win.foot.main:SetShown(main ~= nil)
 	win.foot.second:SetShown(second ~= nil)
@@ -148,10 +203,9 @@ local function footer(label, main, run, second, runSecond)
 	end
 	if second then
 		win.foot.second.label:SetText(second)
-		win.foot.second:SetWidth(win.foot.second.label:GetStringWidth() + 8)
+		win.foot.second:SetWidth(win.foot.second.label:GetStringWidth() + 20)
 		win.foot.second.run = runSecond
 	end
-	y = y + 34
 end
 
 -------------------------------------------------------------------------------
@@ -279,6 +333,7 @@ function pages.Shopping(plan)
 	local suggest, deaths, pulls = ns.SuggestSafe(c, plan.raid.key)
 	if suggest then
 		local b = line()
+		b.left:SetPoint("RIGHT", -8, 0)
 		b.left:SetText(("Early deaths: %d of %d pulls. Try Survive?"):format(deaths, pulls))
 		b.left:SetTextColor(unpack(AMBER))
 		b.hover = true
@@ -296,7 +351,8 @@ function pages.Shopping(plan)
 			local click
 			if place == "Auction House" then click = function() searchAll({ r }) end
 			elseif place == "Craft" and g.kind == "Craft" and not g.name then click = function() craft(r.id, r.n) end end
-			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or "", right, click)
+			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or "", right, click,
+				click and (place == "Craft" and "Click to craft" or "Click to search") or nil)
 		end
 	end
 	for pass = 1, 2 do
@@ -373,7 +429,9 @@ end
 function pages.Recipes(plan)
 	local skills, c = ns.Char().skills or {}, ns.Char()
 	if not (skills.Alchemy or skills.Cooking) then note("No Alchemy or Cooking on this character."); return footer("") end
-	heading(("Alchemy %d, Cooking %d"):format(skills.Alchemy or 0, skills.Cooking or 0))
+	local known = {}
+	for _, prof in ipairs({ "Alchemy", "Cooking" }) do if skills[prof] then known[#known + 1] = prof .. " " .. skills[prof] end end
+	heading(table.concat(known, ", "))
 	local missing = {}
 	for id, recipe in pairs(ns.Recipes) do
 		if not c.recipes[id] and skills[recipe.prof] then
@@ -412,25 +470,28 @@ function pages.Sim(plan)
 		return footer("WoWSims Forever, wowsims.com")
 	end
 	local b = line()
+	b.left:SetPoint("RIGHT", -8, 0)
 	b.left:SetText(("Nothing %d, %s %d, %s %d DPS"):format(sim.base, BUDGET[1][2]:lower(), sim.Normal, BUDGET[2][2]:lower(), sim.Cheap))
 	if plan.char.level < 60 then
 		local s = line()
+		s.left:SetPoint("RIGHT", -8, 0)
 		s.left:SetText("You are level " .. plan.char.level .. ". WoWSims counts everyone as 60.")
 	end
 	if sim.stale then
 		local s = line()
+		s.left:SetPoint("RIGHT", -8, 0)
 		s.left:SetText("Gear or talents changed since. /reload updates this.")
 		s.left:SetTextColor(unpack(AMBER))
 	end
-	heading("Best value first")
+	heading("Best value first", nil, "DPS")
 	local rows = {}
 	for _, r in ipairs(plan.rows) do
 		local dps, p = sim.dps[r.id], ns.Price(r.id)
-		if dps and dps > 0.5 then rows[#rows + 1] = { id = r.id, dps = dps, value = p and dps / (p * r.need / 10000) or 0 } end
+		if dps and dps > 0.5 then rows[#rows + 1] = { id = r.id, dps = dps, value = p and dps / (p * r.need / 10000) } end
 	end
-	table.sort(rows, function(a, c) return a.value > c.value end)
-	for _, r in ipairs(rows) do itemLine(r.id, ns.Name(r.id), ("%.1f per gold"):format(r.value), ("+%.1f"):format(r.dps)) end
-	heading("Flasks in " .. plan.raid.name)
+	table.sort(rows, function(a, c) return (a.value or 0) > (c.value or 0) end)
+	for _, r in ipairs(rows) do itemLine(r.id, ns.Name(r.id), r.value and ("%.1f per gold"):format(r.value) or "no price", ("+%.1f"):format(r.dps)) end
+	heading("Flasks in " .. plan.raid.name, nil, "DPS")
 	for _, flask in ipairs(ns.Flasks) do
 		local dps = sim.dps[flask[1]]
 		if dps then
@@ -443,15 +504,15 @@ end
 
 function pages.Options()
 	local db = ns.DB()
-	for _, s in ipairs(SETTINGS) do
-		local key, b = s[1], line(34)
-		b.left:SetPoint("RIGHT", -50, 0)
+	heading("Settings")
+	for i, s in ipairs(SETTINGS) do
+		local key, b = s[1], line(40)
+		b.left:SetPoint("RIGHT", -56, 0)
 		b.left:SetWordWrap(true)
-		b.left:SetText(s[2] .. (s[3] ~= "" and "\n|cff9e9992" .. s[3] .. "|r" or ""))
+		b.left:SetText(s[2] .. "\n|cff8f8d8a" .. s[3] .. "|r")
 		local on
 		if key == "minimap" then on = not db.minimap.hide else on = db.set[key] end
-		b.right:SetText(on and "On" or "Off")
-		if on then b.right:SetTextColor(accent()) else b.right:SetTextColor(unpack(DIM)) end
+		switch(b)(on)
 		b.hover = true
 		b.run = function()
 			if key == "minimap" then
@@ -487,8 +548,8 @@ local function dropdown(label, x, row, width, items)
 	local b = CreateFrame("Button", nil, win.bar)
 	b:SetSize(width, 22)
 	b:SetPoint("TOPLEFT", x, -4 - row * 25)
-	fillBg(b, 0.067, 0.047, 0.039, 1)
-	EUI.MakeBorder(b, 1, 1, 1, 0.12)
+	fillBg(b, 0.103, 0.095, 0.088, 0.9)
+	EUI.MakeBorder(b, 1, 1, 1, 0.2)
 	b.wash = fillBg(b, 1, 1, 1, 0.06)
 	b.wash:SetDrawLayer("BACKGROUND", 1)
 	b.wash:Hide()
@@ -568,13 +629,20 @@ local function createWindow()
 	win:EnableMouse(true)
 	win:RegisterForDrag("LeftButton")
 	win:SetScript("OnDragStart", win.StartMoving)
+	-- Held at its top left corner: however long a page is, title and tabs stay under the mouse
+	function win:Pin()
+		local left, top = self:GetLeft(), self:GetTop()
+		if not left then return end
+		self:ClearAllPoints()
+		self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+		ns.DB().point = { "TOPLEFT", "BOTTOMLEFT", left, top }
+	end
 	win:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
-		local point, _, rel, x, dy = self:GetPoint()
-		ns.DB().point = { point, rel, x, dy }
+		self:Pin()
+		refresh()
 	end)
-	fillBg(win, 0.067, 0.047, 0.039, 0.96)
-	EUI.MakeBorder(win, 0, 0, 0, 1)
+	panel(win)
 	tinsert(UISpecialFrames, "ConsumatesWindow") -- Escape closes it
 
 	win.title = text(win, 14)
@@ -589,29 +657,39 @@ local function createWindow()
 	gear:SetSize(15, 15)
 	gear:SetPoint("TOPLEFT", 9, -8)
 	gear:SetNormalTexture(EUI.COGS_ICON)
+	local before
 	gear:SetScript("OnClick", function()
-		tab = tab == "Options" and "Shopping" or "Options"
+		if tab == "Options" then tab = before or "Shopping" else before, tab = tab, "Options" end
 		refresh()
 	end)
+	gear:SetScript("OnEnter", function(self) self:SetAlpha(1); tooltip(self, tab == "Options" and "Back to the list" or "Settings") end)
+	gear:SetScript("OnLeave", function(self) self:SetAlpha(tab == "Options" and 1 or 0.7); GameTooltip:Hide() end)
+	gear:SetHitRectInsets(-8, -8, -8, -8)
+	win.gear = gear
+	close:SetAlpha(0.7)
+	close:SetHitRectInsets(-8, -8, -8, -8)
+	close:SetScript("OnEnter", function(self) self:SetAlpha(1) end)
+	close:SetScript("OnLeave", function(self) self:SetAlpha(0.7) end)
 
 	win.tabs = {}
 	for i, name in ipairs(TABS) do
 		local b = button(win, function() tab = name; refresh() end)
 		b:SetSize((W - 8) / #TABS, 22)
 		b:SetPoint("TOPLEFT", 4 + (i - 1) * (W - 8) / #TABS, -30)
-		b.bg = fillBg(b, 0.165, 0.149, 0.129, 1)
+		b.bg = fillBg(b, 1, 1, 1, 0.05)
 		b.under = b:CreateTexture(nil, "ARTWORK")
 		b.under:SetPoint("BOTTOMLEFT")
 		b.under:SetPoint("BOTTOMRIGHT")
 		b.under:SetHeight(2)
 		b.label:SetText(name)
+		b:SetScript("OnEnter", function() b.label:SetTextColor(1, 1, 1) end)
+		b:SetScript("OnLeave", function() if tab ~= name then b.label:SetTextColor(unpack(DIM)) end end)
 		win.tabs[name] = b
 	end
 
 	win.bar = CreateFrame("Frame", nil, win)
 	win.bar:SetSize(W, 80)
 	win.bar:SetPoint("TOPLEFT", 0, -52)
-	fillBg(win.bar, 0.118, 0.106, 0.086, 1)
 	local function target() return ns.Char(ns.Target()) end
 	local half, right = (W - 20) / 2, (W - 20) / 2 + 12
 	win.buyer = dropdown("Shopping for", 8, 0, W - 16, buyers)
@@ -621,8 +699,11 @@ local function createWindow()
 	win.focus = dropdown("Goal", right, 2, half, choices(function() return target().spec == "RESTORATION" and GOAL_HEALER or GOAL end,
 		function() return target().focus[ns.Raid().key] or "Damage" end, function(v) target().focus[ns.Raid().key] = v end))
 
-	win.body = CreateFrame("Frame", nil, win)
-	win.body:SetWidth(W)
+	win.scroll = CreateFrame("ScrollFrame", nil, win)
+	win.body = CreateFrame("Frame", nil, win.scroll)
+	win.body:SetSize(W, 1)
+	win.scroll:SetScrollChild(win.body)
+	win.thumb, win.scrollTo = EUI.AttachSmoothScrollbar(win.scroll, { child = win.body, width = 3 })
 	win.slots = {}
 	for i = 1, 24 do
 		local b = CreateFrame("Button", nil, win.body)
@@ -652,15 +733,16 @@ local function createWindow()
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 			GameTooltip:SetItemByID(self.item)
 			if self.dps then GameTooltip:AddLine(("+%.1f DPS with your gear"):format(self.dps), 0.37, 0.83, 0.54) end
-			GameTooltip:AddLine(self.row.on and "Click to leave it out" or "Click to add it", 0.94, 0.66, 0.52)
+			GameTooltip:AddLine(self.row.on and "Click to leave it out" or "Click to add it", accent())
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		win.slots[i] = b
 	end
 
-	win.foot = CreateFrame("Frame", nil, win.body)
-	win.foot:SetSize(W, 30)
+	win.foot = CreateFrame("Frame", nil, win)
+	win.foot:SetSize(W, FOOT)
+	win.foot:SetPoint("BOTTOM")
 	win.foot.label = text(win.foot)
 	win.foot.label:SetPoint("LEFT", 8, 0)
 	win.foot.main = button(win.foot)
@@ -669,12 +751,18 @@ local function createWindow()
 	win.foot.main.bg = fillBg(win.foot.main, accent())
 	win.foot.main.label:SetTextColor(0.09, 0.06, 0.04)
 	win.foot.main.label:SetShadowOffset(0, 0)
+	win.foot.main:SetScript("OnEnter", function(self) self.bg:SetAlpha(0.85) end)
+	win.foot.main:SetScript("OnLeave", function(self) self.bg:SetAlpha(1) end)
 	win.foot.second = button(win.foot)
 	win.foot.second:SetHeight(22)
 	win.foot.second:SetPoint("RIGHT", win.foot.main, "LEFT", -8, 0)
+	fillBg(win.foot.second, 0.089, 0.080, 0.072, 0.6)
+	EUI.MakeBorder(win.foot.second, 1, 1, 1, 0.3)
+	win:Pin()
 	win:Hide()
 end
 
+local drawn -- the page shown last
 function refresh()
 	if not win or not win:IsShown() then return end
 	local plan = tab == "Shopping" and mate and ns.MatePlan(mate) or ns.Plan()
@@ -693,8 +781,7 @@ function refresh()
 	win.bar:SetShown(withBar)
 	win.bar:SetHeight(top - 54)
 	for _, b in ipairs({ win.raid, win.hours, win.profile, win.focus }) do b:SetShown(plan ~= nil and not forMate) end
-	win.body:ClearAllPoints()
-	win.body:SetPoint("TOPLEFT", 0, -top)
+	win.gear:SetAlpha(tab == "Options" and 1 or 0.7)
 	if plan then
 		win.buyer.label:SetText(who(plan.target))
 		win.raid.label:SetText(plan.raid.name)
@@ -712,8 +799,18 @@ function refresh()
 		footer("")
 	end
 	for i = used + 1, #lines do lines[i]:Hide() end
-	win.body:SetHeight(y)
-	win:SetHeight(y + top + 4)
+	win.body:SetHeight(math.max(1, y))
+	-- no longer than the screen has room below the top edge, the rest scrolls
+	local foot = win.foot:IsShown() and FOOT or 8
+	local room = math.max(LEAST, (win:GetTop() or 9999) - top - foot - 8)
+	local shown = math.min(y, room)
+	win.scroll:ClearAllPoints()
+	win.scroll:SetPoint("TOPLEFT", 0, -top)
+	win.scroll:SetSize(W, math.max(1, shown))
+	win:SetHeight(top + shown + foot)
+	local page = tab .. (forMate and mate or "")
+	win.scrollTo(page == drawn and win.scroll:GetVerticalScroll() or 0)
+	drawn = page
 end
 
 function ns.Toggle(page)
@@ -731,8 +828,7 @@ function ns.ShowCopy(content)
 		copy:SetSize(340, 220)
 		copy:SetPoint("CENTER")
 		copy:SetFrameStrata("DIALOG")
-		fillBg(copy, 0.067, 0.047, 0.039, 0.98)
-		EUI.MakeBorder(copy, 0, 0, 0, 1)
+		panel(copy)
 		local title = text(copy, 13)
 		title:SetPoint("TOP", 0, -8)
 		title:SetText("Ctrl+C to copy, Escape to close")
@@ -771,8 +867,7 @@ local function updateStrip(plan)
 		strip = CreateFrame("Button", "ConsumatesStrip", UIParent)
 		strip:SetHeight(38)
 		strip:SetPoint("TOP", 0, -140)
-		fillBg(strip, 0.067, 0.047, 0.039, 0.96)
-		EUI.MakeBorder(strip, 0, 0, 0, 1)
+		panel(strip)
 		strip.icons = {}
 		for i = 1, 6 do
 			local t = strip:CreateTexture(nil, "ARTWORK")
