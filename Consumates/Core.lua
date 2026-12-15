@@ -162,13 +162,52 @@ function ns.SimFor(name)
 	return sim
 end
 
+-- The game has just written this character's gear to disk, so the companion sims it now. Its values need a while; then
+-- take them in without a /reload if the game reads the file afresh, else offer the /reload. Once per change of gear.
+local SIM_SECONDS = 90
+StaticPopupDialogs.CONSUMATES_RELOAD = { text = "Consumates\n\nThe sim values for your new gear should be ready.", button1 = "Reload", button2 = "Later",
+	OnAccept = function() ReloadUI() end, timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3 }
+
+local function outOfCombat(fn)
+	if not InCombatLockdown() then return fn() end
+	local done = false
+	ns.On("PLAYER_REGEN_ENABLED", function() if not done then done = true fn() end end)
+end
+
+-- written: the export in the saved variables this session started with
+function ns.AwaitSim(written)
+	local c = db.chars[me]
+	local key = c.spec and me .. "|" .. c.spec
+	local function ready() return ConsumatesSim[key] ~= nil and ConsumatesSim[key].export == written end
+	-- no Consumates_Sim: no companion on this PC. Healers are not simmed.
+	if not written or not ConsumatesSim or not ns.IsRaider(c) or c.spec == "RESTORATION" or ready() or c.simAsked == written then return end
+	C_Timer.After(SIM_SECONDS, function()
+		outOfCombat(function()
+			c.simAsked = written
+			local old = ConsumatesSim
+			pcall(C_AddOns.LoadAddOn, "Consumates_SimLive")
+			if type(ConsumatesSim) ~= "table" then ConsumatesSim = old end
+			if ready() then
+				ns.Print("Sim values for your new gear are in.")
+				return ns.Changed()
+			end
+			StaticPopup_Show("CONSUMATES_RELOAD")
+		end)
+	end)
+end
+
 -------------------------------------------------------------------------------
 -- The plan for the current choices
 -------------------------------------------------------------------------------
-local function currentSpec()
+-- Forever has no specializations (GetSpecialization answers nil): the talent tree with the most points counts.
+-- known: what it was last time, kept while the talents cannot be read yet, as at login.
+local function currentSpec(known)
 	local _, class = UnitClass("player")
 	local specs = ns.SPECS[class]
-	return specs and specs[C_SpecializationInfo.GetSpecialization() or 1]
+	if not specs then return nil end
+	local build = EllesmereUI.ForeverSpecGroupTalents(C_SpecializationInfo.GetActiveSpecGroup() or 1)
+	if not build or not build.lead then return known end
+	return specs[build.lead]
 end
 
 function ns.IsRaider(c) return c ~= nil and c.spec ~= nil and c.level >= RAIDER_LEVEL end
@@ -276,7 +315,7 @@ end
 local function updateChar()
 	local c = db.chars[me]
 	local _, class = UnitClass("player")
-	c.class, c.level, c.spec = class, UnitLevel("player"), currentSpec()
+	c.class, c.level, c.spec = class, UnitLevel("player"), currentSpec(c.spec)
 	if ns.IsRaider(c) then c.sim = ns.SimExport(c.spec) or c.sim end
 end
 
@@ -289,7 +328,9 @@ local function login()
 	if not me then return false end
 	db.chars[me] = db.chars[me] or { bags = {}, bank = {}, mail = {}, recipes = {}, pulls = {}, focus = {},
 		off = { Normal = {}, Cheap = {} }, profile = "Normal", hours = 4 }
+	local written = db.chars[me].sim
 	updateChar()
+	ns.AwaitSim(written)
 	ns.ReadStock()
 	ns.ReadSkills()
 	ns.ReadRecipes()
@@ -330,7 +371,7 @@ for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYERBANKSLOTS_CHANGED" }) do
 		ns.Changed()
 	end)
 end
-for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "TRAIT_CONFIG_UPDATED", "PLAYER_SPECIALIZATION_CHANGED" }) do
+for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED" }) do
 	ns.On(event, function()
 		updateChar()
 		ns.Changed()

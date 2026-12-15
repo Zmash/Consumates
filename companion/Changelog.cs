@@ -1,0 +1,21 @@
+// What changed, newest first, shown on the Changelog page. Add an entry with every release (tests/test_companion.py wants it).
+// Key: a setting that switches the new thing (Engine.Setting), so it gets its tick right in the list. Every new setting needs one.
+class Change {
+    public readonly string Version, Title, Text, Key;
+    public Change(string version, string title, string text, string key = null) { Version = version; Title = title; Text = text; Key = key; }
+
+    public static readonly Change[] Log = {
+        new Change("0.3.3", "Starts again after an update", "It no longer stumbles over its own helper, and it tells you if something goes wrong."),
+        new Change("0.3.2", "Your gear reaches the sim", "The add-on now recognises your spec by your talent points. Before, no gear was saved on Forever."),
+        new Change("0.3.2", "Check now answers", "The button shows that it is checking, and next to it stands when it last did."),
+        new Change("0.3.1", "Darker look", "The near black of EllesmereUI instead of brown."),
+        new Change("0.3.1", "Clearer setup", "The first start says what Install does. Start and close take two short lines."),
+        new Change("0.3.0", "Start with WoW", "Opens in the tray when WoW Forever starts. Until then only a tiny helper waits, without an icon.", "startWow"),
+        new Change("0.3.0", "Start with Windows", "Or it is there as soon as you log in to Windows. Ticking one unticks the other.", "startWindows"),
+        new Change("0.3.0", "Close with WoW", "When WoW closes, it sims your last gear and then quits. Opened by hand, it stays open.", "close"),
+        new Change("0.3.0", "Changelog", "This page: what is new, with ticks for new settings."),
+        new Change("0.2.1", "Stat weights for StormScore", "Measures what each stat is worth for your Enhancement shaman, if StormScore is installed."),
+        new Change("0.2.0", "Companion as a program", "Installs your add-ons, keeps them up to date and tells you when something they need is missing."),
+        new Change("0.2.0", "Sim for your real gear", "Shows in game how much DPS each consumable gives you. WoWSims Forever, a 10 MB download.", "sim"),
+    };
+}

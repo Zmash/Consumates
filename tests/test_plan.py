@@ -35,6 +35,7 @@ assert E("list('ROGUE',1,'Cheap',nil,{flask=false})[1].on") is True, "the flask 
 has = L.eval("function(l, id) for _, r in ipairs(l) do if r.id == id then return r.need end end end")
 assert has(E("list('ROGUE',3)"), 13457) == 4 and has(E("list('ROGUE',1)"), 13457) is None
 assert has(E("list('ROGUE',1,'Normal','Safe')"), 250335) == 4
+assert L.eval("(function() local n = 0 for _, r in ipairs(list('ROGUE',1,'Normal','Safe')) do if r.id == 13446 then n = n + 1 end end return n end)()") == 1, "no item twice"
 # own stock: bags, bank, bank character
 L.execute('''chars = { Main = { bags={[13452]=1}, bank={[13452]=1}, mail={} }, Alt = { bags={[13452]=2}, bank={[13452]=1}, mail={} } }
 g, o, s = ns.MakePlan({ rows=one, target="Main", viewer="Main", chars=chars, crafters={}, price=price })''')

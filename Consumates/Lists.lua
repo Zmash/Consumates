@@ -19,7 +19,7 @@ ns.Lists = {
 		{ 9155, 0, 4 }, -- Arcane Elixir
 		{ 250341, 4, 0 }, -- Greater Mageblood Elixir
 		{ 12217, 12, 6 }, -- Dragonbreath Chili
-		{ 250070, 20, 16 }, -- Bear Bruscitti
+		{ 250067, 20, 16 }, -- Bat Hachee: 20 intellect, about twice the DPS of 20 strength
 		{ 3824, 8, 8 }, -- Shadow Oil
 		{ 13444, 10, 10 }, -- Major Mana Potion
 		{ 20520, 10, 10 }, -- Dark Rune
@@ -28,15 +28,16 @@ ns.Lists = {
 		{ 13452, 6, 4 }, -- Elixir of the Mongoose
 		{ 9206, 6, 4 }, -- Elixir of Greater Strength
 		{ 12217, 12, 6 }, -- Dragonbreath Chili
-		{ 250072, 20, 16 }, -- Swiftstrike Steak
+		{ 13934, 20, 16 }, -- Mightfish Steak
 		{ 8928, 8, 8 }, -- Instant Poison VI
 		{ 8985, 8, 8 }, -- Deadly Poison IV
 		{ 12643, 8, 8 }, -- Dense Weightstone
 		{ 12404, 8, 8 }, -- Dense Sharpening Stone
+		{ 13446, 5, 5 }, -- Major Healing Potion
 	},
 	RESTORATION = {
 		{ 250333, 4, 4 }, -- Greater Cleric's Elixir
-		{ 250337, 4, 0 }, -- Elixir of the Owl
+		{ 13452, 4, 0 }, -- Elixir of the Mongoose: same 2% crit as the Owl for less; the Owl's intellect is lost under Arcane Intellect
 		{ 250341, 4, 4 }, -- Greater Mageblood Elixir
 		{ 249870, 20, 16 }, -- Sage's Tea
 		{ 20747, 8, 8 }, -- Lesser Mana Oil
@@ -66,5 +67,5 @@ ns.Flasks = {
 	{ 13511, health = 0, dps = { RESTORATION = 10 }, healer = true }, -- Distilled Wisdom; not simmed, the number only keeps it ahead of Titans
 }
 
--- class file name + specialization index -> list
+-- class file name + talent tree with the most points -> list
 ns.SPECS = { SHAMAN = { [2] = "ENHANCEMENT", [3] = "RESTORATION" }, ROGUE = { "ROGUE", "ROGUE", "ROGUE" } }

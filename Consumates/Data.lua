@@ -10,12 +10,11 @@ ns.Buff = {
 	[13510] = 17626, -- Flask of the Titans
 	[13511] = 17627, -- Flask of Distilled Wisdom
 	[13512] = 17628, -- Flask of Supreme Power
+	[13934] = 1249515, -- Mightfish Steak
 	[249870] = 1249925, -- Sage's Tea
-	[250070] = 1248401, -- Bear Bruscitti
-	[250072] = 1248399, -- Swiftstrike Steak
+	[250067] = 1248400, -- Bat Hachee
 	[250333] = 1250926, -- Greater Cleric's Elixir
 	[250335] = 1250931, -- Elixir of Greater Fortitude
-	[250337] = 1250940, -- Elixir of the Owl
 	[250341] = 1250948, -- Greater Mageblood Elixir
 	[274273] = 1293740, -- Flask of Natural Accuracy
 	[274274] = 1293741, -- Flask of Natural Aggression
@@ -36,12 +35,11 @@ ns.Recipes = {
 	[13510] = { spell = 17635, prof = "Alchemy", skill = 300, scroll = 13519, price = 40000, makes = 1, mats = { { 8846, 20 }, { 13423, 6 }, { 13468, 1 }, { 8925, 1 } } }, -- Flask of the Titans
 	[13511] = { spell = 17636, prof = "Alchemy", skill = 300, scroll = 13520, price = 40000, makes = 1, mats = { { 13463, 20 }, { 13467, 6 }, { 13468, 1 }, { 8925, 1 } } }, -- Flask of Distilled Wisdom
 	[13512] = { spell = 17637, prof = "Alchemy", skill = 300, scroll = 13521, price = 40000, makes = 1, mats = { { 13463, 20 }, { 13465, 6 }, { 13468, 1 }, { 8925, 1 } } }, -- Flask of Supreme Power
+	[13934] = { spell = 18246, prof = "Cooking", skill = 275, scroll = 13948, price = 20000, makes = 1, mats = { { 13893, 1 }, { 2692, 1 }, { 3713, 1 } } }, -- Mightfish Steak
 	[249870] = { spell = 1249962, prof = "Cooking", skill = 250, scroll = 249884, makes = 1, mats = { { 8766, 1 }, { 13465, 2 } } }, -- Sage's Tea
-	[250070] = { spell = 1250147, prof = "Cooking", skill = 275, scroll = 250178, makes = 1, mats = { { 3730, 3 }, { 3713, 3 } } }, -- Bear Bruscitti
-	[250072] = { spell = 1250149, prof = "Cooking", skill = 275, scroll = 250180, makes = 1, mats = { { 12202, 3 }, { 3713, 2 } } }, -- Swiftstrike Steak
+	[250067] = { spell = 1250144, prof = "Cooking", skill = 275, scroll = 250175, makes = 1, mats = { { 12223, 3 }, { 3713, 2 } } }, -- Bat Hachee
 	[250333] = { spell = 1250782, prof = "Alchemy", skill = 195, scroll = 250369, favor = 120, makes = 1, mats = { { 8836, 2 }, { 8831, 1 }, { 8925, 1 } } }, -- Greater Cleric's Elixir
 	[250335] = { spell = 1250784, prof = "Alchemy", skill = 200, scroll = 250371, favor = 120, makes = 1, mats = { { 8838, 3 }, { 8925, 1 } } }, -- Elixir of Greater Fortitude
-	[250337] = { spell = 1250786, prof = "Alchemy", skill = 280, scroll = 250373, favor = 180, makes = 1, mats = { { 13463, 3 }, { 13465, 2 }, { 8925, 1 } } }, -- Elixir of the Owl
 	[250341] = { spell = 1250790, prof = "Alchemy", skill = 175, scroll = 250377, favor = 120, makes = 1, mats = { { 8839, 2 }, { 8836, 1 }, { 8925, 1 } } }, -- Greater Mageblood Elixir
 	[274273] = { spell = 1293559, prof = "Alchemy", skill = 300, scroll = 274277, makes = 1, mats = { { 248822, 1 }, { 248821, 12 }, { 13464, 9 }, { 18256, 1 } } }, -- Flask of Natural Accuracy
 	[274274] = { spell = 1293560, prof = "Alchemy", skill = 300, scroll = 274278, makes = 1, mats = { { 248822, 1 }, { 248821, 18 }, { 13465, 6 }, { 18256, 1 } } }, -- Flask of Natural Aggression

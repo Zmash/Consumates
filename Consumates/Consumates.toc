@@ -2,12 +2,11 @@
 ## Title: Consumates
 ## Notes: Raid consumables: what you need, what you have, and the cheapest way to the rest. Shared with your mates.
 ## Author: Zmash
-## Version: 0.1.1
+## Version: 0.3.3
 ## Dependencies: EllesmereUI
 ## OptionalDeps: Auctionator, Midas, EllesmereUIAuraBuffReminders, Consumates_Sim
 ## SavedVariables: ConsumatesDB
 ## IconTexture: Interface\Icons\INV_Potion_41
-## X-Update: Zmash/Consumates
 
 Libs\LibStub\LibStub.lua
 Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua

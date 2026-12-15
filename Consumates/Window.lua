@@ -394,13 +394,17 @@ function pages.Sim(plan)
 		return footer("")
 	end
 	if not sim then
-		note("No values for " .. (plan and plan.target or "this character") .. " yet. Start the companion on your PC, then /reload twice, a minute apart.")
+		note("No values for " .. (plan and plan.target or "this character") .. " yet. With the Consumates Companion running on your PC, /reload once. The values follow about a minute later.")
 		note("Until then flasks are picked with WoWSims values for preset gear.")
 		return footer("WoWSims Forever, wowsims.com")
 	end
 	local b = line()
 	b.left:SetText("No consumables " .. sim.base)
 	b.right:SetText(("Normal %d, Cheap %d DPS"):format(sim.Normal, sim.Cheap))
+	if plan.char.level < 60 then
+		local s = line()
+		s.left:SetText("You are level " .. plan.char.level .. ". WoWSims counts everyone as 60.")
+	end
 	if sim.stale then
 		local s = line()
 		s.left:SetText("Gear or talents changed since. /reload updates this.")

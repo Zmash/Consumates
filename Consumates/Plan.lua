@@ -38,10 +38,14 @@ function ns.BuildList(opts)
 	end
 	local flask = ns.PickFlask(opts.spec, opts.raid, opts.focus, opts.price, opts.sim, opts.total)
 	if flask then add(flask, math.ceil(opts.hours / 2), "flask", cheap) end
+	local listed = {} -- Safe and the raid can name an item the list already has
 	local function addAll(list)
 		for _, e in ipairs(list or {}) do
 			local amount = cheap and e[3] or e[2]
-			if amount > 0 then add(e[1], math.max(1, math.ceil(amount * opts.hours / 4)), e[1]) end
+			if amount > 0 and not listed[e[1]] then
+				listed[e[1]] = true
+				add(e[1], math.max(1, math.ceil(amount * opts.hours / 4)), e[1])
+			end
 		end
 	end
 	addAll(ns.Lists[opts.spec])

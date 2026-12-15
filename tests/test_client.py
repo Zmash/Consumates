@@ -50,13 +50,16 @@ C_Timer = { After = function(s, fn) timers[#timers + 1] = { at = clock + s, fn =
 UIParent, GameTooltip, UISpecialFrames, SlashCmdList, ChatFontNormal = new(), new(), {}, {}, {}
 COGS = "cogs"
 EllesmereUI = { COGS_ICON = COGS, MakeFont = function() return new() end, MakeBorder = function() end, GetAccentColor = function() return 0.9, 0.6, 0.5 end,
+	ForeverSpecGroupTalents = function(group) if group == 1 and ME.spec then return { lead = ME.spec } end end,
 	ForeverTalentTrees = function() return 1, 2, { { nodes = 1 }, { nodes = 2 }, { nodes = 3 } } end,
 	TalentTreeGrid = function(_, n) return { a = { row = 1, col = 2, info = { activeRank = n } }, b = { row = 1, col = 1, info = { activeRank = 5 } }, c = { row = 2, col = 1, info = { activeRank = 0 } } } end }
 registered = {}
 LibStub = function(n) return n:find("DataBroker") and { NewDataObject = function(_, name, o) broker = o return o end }
 	or { Register = function(_, n, _, db) assert(db) registered[n] = true end, Show = function() iconShown = true end, Hide = function() iconShown = false end } end
 hooksecurefunc = function(n, f) local old = _G[n] _G[n] = function(...) old(...) f(...) end end
-InCombatLockdown = function() return false end
+InCombatLockdown = function() return COMBAT or false end
+StaticPopupDialogs = {}
+StaticPopup_Show = function(n) assert(StaticPopupDialogs[n]) popups = (popups or 0) + 1 end
 Enum = { BagIndex = { Bank = -1, CharacterBankTab_1 = 6, BankBag_1 = 5, Backpack = 0 } }
 NUM_BAG_SLOTS, ATTACHMENTS_MAX_SEND, ATTACHMENTS_MAX_RECEIVE = 4, 12, 16
 -- items: bags[bag][slot] = { id, n }
@@ -100,13 +103,13 @@ UnitName = function() return ME[1], ME[2] end
 UnitClass = function() return ME.class, ME.class end
 UnitRace = function() return "Orc", "Orc" end
 UnitLevel = function() return ME.level end
-C_SpecializationInfo = { GetSpecialization = function() return ME.spec end }
+C_SpecializationInfo = { GetSpecialization = function() end, GetActiveSpecGroup = function() return 1 end } -- Forever has no specializations
 GetProfessions = function() return nil, ME.alchemy and 1 end
 GetProfessionInfo = function() return "Alchemie", 1, ME.alchemy, 300, 0, 0, 171 end
 C_SpellBook = { IsSpellKnown = function(id) return ME.spells and ME.spells[id] or false end }
 C_TradeSkillUI = { GetRecipeInfo = function() end, CraftRecipe = function(id, n) crafted = { id, n } end }
 GetInventoryItemLink = function(_, i) if i == 16 then return "|Hitem:647:8487::::::55:1489:::3:1:12723:1:28:5251|h[x]|h" elseif i == 1 then return "|cnIQ2:|Hitem:10187::::::::55:1489:::1:12724|h" end end
-C_AddOns = { GetAddOnMetadata = function() return VERSION or "0.1.0" end }
+C_AddOns = { GetAddOnMetadata = function() return VERSION or "0.1.0" end, LoadAddOn = function(n) assert(n == "Consumates_SimLive") loaded = (loaded or 0) + 1 if LIVE then ConsumatesSim = LIVE end end }
 -- places
 C_Map = { GetAreaInfo = function(id) return "Area " .. id end }
 GetRealZoneText = function() return ZONE or "Durotar" end
@@ -160,7 +163,7 @@ L = client(RAIDER)
 E, X = L.eval, L.execute
 assert E("ns.Me()") == "Rook Marsh" and E("ns.Target()") == "Rook Marsh"
 assert E("ns.Char().sim") == "SIM1;Rook Marsh;ROGUE;Orc;60;51-52-53;head=10187:0:12724,main_hand=647:8487:12723;" + ",".join(f"{a}:{b}:{c}" for a, b, c in
-    [(13452, 6, 4), (9206, 6, 4), (12217, 12, 6), (250072, 20, 16), (8928, 8, 8), (8985, 8, 8), (12643, 8, 8), (12404, 8, 8)]), E("ns.Char().sim")
+    [(13452, 6, 4), (9206, 6, 4), (12217, 12, 6), (13934, 20, 16), (8928, 8, 8), (8985, 8, 8), (12643, 8, 8), (12404, 8, 8), (13446, 5, 5)]), E("ns.Char().sim")
 X("SlashCmdList.CONSUMATES()")
 for page in ("Shopping", "Orders", "Recipes", "Sim", "Options", "Shopping"):
     X(f"ns.Toggle('{page}')")
@@ -270,6 +273,34 @@ X("ConsumatesSim = { ['Rook Marsh|ROGUE'] = { export = ns.Char().sim, version = 
 assert E("ns.Plan().rows[1].id") == 13512 and E("ns.SimFor('Rook Marsh').stale") is False
 X("_G.GetInventoryItemLink = function(_, i) if i == 1 then return '|Hitem:1:|h' end end Fire('PLAYER_EQUIPMENT_CHANGED') Run(1)")
 assert E("ns.SimFor('Rook Marsh').stale") is True
+# after a change of gear the sim values come by themselves, or a /reload is offered, once and never in combat
+saved = dump(client(RAIDER))
+SIM = "ConsumatesSim = { ['Rook Marsh|ROGUE'] = { export = '%s', base = 1, Normal = 2, Cheap = 1, dps = {} } }"
+def session(sim, db=saved, before="", live=False):
+    L = LuaRuntime(unpack_returned_tuples=True)
+    L.execute(FAKE); L.execute("ME = " + RAIDER); L.execute("ConsumatesDB = " + db)
+    if sim: L.execute(SIM % sim)
+    if live: L.execute("LIVE = { ['Rook Marsh|ROGUE'] = { export = ConsumatesDB.chars['Rook Marsh'].sim, base = 1, Normal = 2, Cheap = 1, dps = {} } }")
+    for f in FILES: L.execute("local s, n = ... ; assert(loadstring(s, n))('Consumates', ns)", (A / f).read_text(encoding="utf-8"), f)
+    L.execute("Fire('PLAYER_LOGIN') Fire('PLAYER_ENTERING_WORLD') Run(5)" + before + " Run(100)")
+    return L
+P = session("old")
+assert P.eval("popups") == 1 and P.eval("loaded") == 1
+assert session("old", dump(P)).eval("popups") is None, "asked once per change"
+assert session(None).eval("popups") is None, "no companion, no question"
+assert session(P.eval("ns.Char().sim")).eval("popups") is None, "values fit already"
+live = session("old", live=True)
+assert live.eval("popups") is None and "are in" in live.eval("printed[#printed]") and live.eval("ns.SimFor('Rook Marsh').stale") is False
+fight = session("old", before=" COMBAT = true")
+assert fight.eval("popups") is None
+fight.execute("COMBAT = false Fire('PLAYER_REGEN_ENABLED') Fire('PLAYER_REGEN_ENABLED')")
+assert fight.eval("popups") == 1
+# the spec: the tree with the most points; kept while talents are not readable, gone with another tree
+T = client(SMITH)
+def spec(lead):
+    T.execute(f"ME.spec = {lead} Fire('PLAYER_TALENT_UPDATE')")
+    return T.eval("ns.Char().spec")
+assert (spec(2), spec("nil"), spec(3), spec(1)) == ("ENHANCEMENT", "ENHANCEMENT", "RESTORATION", None)
 # a low character without any raider
 N = client(BANK)
 N.execute("ns.Toggle() ns.Toggle('Orders') ns.Toggle('Options') ns.Toggle('Recipes') ns.Toggle('Sim')")
