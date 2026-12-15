@@ -1,5 +1,5 @@
 // Everything the companion does, without a window: finds the game, updates the add-ons, checks what they need, sims.
-// Plain C# 5, so that the compiler every Windows has can build it.
+// Shared by Windows (Windows.cs, App.cs) and macOS (mac/). Plain C# 5, so that the compiler every Windows has can build it.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -9,13 +9,10 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Web.Script.Serialization;
-using Microsoft.Win32;
 
 class ManagedAddOn {
     public string Name, Repo;
@@ -37,16 +34,11 @@ class SimResult {
     public int Level;
 }
 
-class Engine {
+partial class Engine {
     public const string SimVersion = "1.0.63";
-    const string SimHash = "24f615553290b3fc6bc6f78f8846067cbc7cc14cc903ebafaedb8d24bb1d144e";
-    const string SimUrl = "https://github.com/wowsims/forever/releases/download/v" + SimVersion + "/wowsimcli_windows_amd64.zip";
+    const string SimUrl = "https://github.com/wowsims/forever/releases/download/v" + SimVersion + "/";
     const string GhVersion = "2.107.0";
-    const string GhHash = "c3614688f33174151507c695fecdcf6cb66455106a6c6bcd765d6b1ef71c2135";
-    const string GhUrl = "https://github.com/cli/cli/releases/download/v" + GhVersion + "/gh_" + GhVersion + "_windows_amd64.zip";
-    const string ExeName = "ConsumatesCompanion.exe";
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    const string OwnKey = @"Software\ConsumatesCompanion";
+    const string GhUrl = "https://github.com/cli/cli/releases/download/v" + GhVersion + "/gh_" + GhVersion + "_";
     static readonly TimeSpan UpdateEvery = TimeSpan.FromHours(6);
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
 
@@ -56,7 +48,6 @@ class Engine {
     };
 
     public static readonly Version Version = Assembly.GetExecutingAssembly().GetName().Version;
-    public static readonly string Self = Assembly.GetExecutingAssembly().Location;
 
     public string Api = "https://api.github.com";
     public string Root;
@@ -77,17 +68,17 @@ class Engine {
     public string SimProblem, Simming;
     public List<Need> Needs = new List<Need>();
 
-    string AddOnsDir { get { return Root + @"\Interface\AddOns"; } }
-    public string Data { get { return Root + @"\ConsumatesCompanion"; } }
-    string SettingsFile { get { return Data + @"\settings.txt"; } }
-    string SimExe { get { return Data + @"\wowsimcli-" + SimVersion + ".exe"; } }
-    public string InstalledExe { get { return Data + @"\" + ExeName; } }
+    string AddOnsDir { get { return Path.Combine(Root, "Interface", "AddOns"); } }
+    public string Data { get { return Path.Combine(Root, "ConsumatesCompanion"); } }
+    string SettingsFile { get { return Path.Combine(Data, "settings.txt"); } }
+    string SimExe { get { return Path.Combine(Data, "wowsimcli-" + SimVersion + Exe); } }
+    public string InstalledExe { get { return Path.Combine(Data, AppName); } } // a folder on macOS
     public bool Configured { get { return Root != null && File.Exists(SettingsFile); } }
     public bool SimReady { get { return File.Exists(SimExe); } }
     static string Tag(Version v) { return v.ToString(3); }
 
     public void Log(string text) {
-        try { File.AppendAllText(Data + @"\log.txt", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + "\r\n", Utf8); } catch (IOException) { }
+        try { File.AppendAllText(Data + "/log.txt", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + "\r\n", Utf8); } catch (IOException) { }
     }
 
     // ---------------------------------------------------------------- the game's folder
@@ -96,23 +87,15 @@ class Engine {
     public static string ForeverFolder(string path) {
         if (string.IsNullOrEmpty(path)) return null;
         path = path.TrimEnd('\\', '/');
-        foreach (var dir in new[] { path, path + @"\_forever_", Path.GetDirectoryName(path) + @"\_forever_" })
-            if (dir.EndsWith(@"\_forever_", StringComparison.OrdinalIgnoreCase) && File.Exists(dir + @"\Wow.exe")) return dir;
+        foreach (var dir in new[] { path, Path.Combine(path, "_forever_"), Path.Combine(Path.GetDirectoryName(path) ?? path, "_forever_") })
+            if (Path.GetFileName(dir).Equals("_forever_", StringComparison.OrdinalIgnoreCase) && HasGame(dir)) return dir;
         return null;
-    }
-
-    static string ReadRegistry(RegistryHive hive, string key, string value) {
-        using (var b = RegistryKey.OpenBaseKey(hive, RegistryView.Registry32))
-        using (var k = b.OpenSubKey(key))
-            return k == null ? null : k.GetValue(value) as string;
     }
 
     public void FindRoot() {
         var own = Path.GetDirectoryName(Self);
-        Root = (Path.GetFileName(own) == "ConsumatesCompanion" ? ForeverFolder(Path.GetDirectoryName(own)) : null)
-            ?? ForeverFolder(ReadRegistry(RegistryHive.CurrentUser, OwnKey, "Root"))
-            ?? ForeverFolder(ReadRegistry(RegistryHive.LocalMachine, @"SOFTWARE\Blizzard Entertainment\World of Warcraft", "InstallPath"))
-            ?? ForeverFolder(ReadRegistry(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\World of Warcraft", "InstallLocation"));
+        Root = Path.GetFileName(own) == "ConsumatesCompanion" ? ForeverFolder(Path.GetDirectoryName(own)) : null;
+        foreach (var place in Places()) Root = Root ?? ForeverFolder(place);
     }
 
     // ---------------------------------------------------------------- settings
@@ -126,22 +109,6 @@ class Engine {
             if (p[0] == "close" && p.Length == 2) CloseWithWow = p[1] == "1";
         }
         Guard(ReadResults);
-    }
-
-    // How Windows starts it: "--watch" waits for WoW, "--tray" is there right away, "" not at all
-    public static string Autostart {
-        get {
-            var run = ReadRegistry(RegistryHive.CurrentUser, RunKey, "ConsumatesCompanion");
-            return run == null ? "" : run.EndsWith(" --watch") ? "--watch" : "--tray";
-        }
-    }
-
-    void SetAutostart(string how) {
-        using (var run = Registry.CurrentUser.CreateSubKey(RunKey)) {
-            if (how != "") run.SetValue("ConsumatesCompanion", "\"" + InstalledExe + "\" " + how);
-            else run.DeleteValue("ConsumatesCompanion", false);
-        }
-        StartWatcher();
     }
 
     // The settings that have a tick in the changelog; they count at once
@@ -173,7 +140,7 @@ class Engine {
         Directory.CreateDirectory(AddOnsDir);
         PutSelf();
         SetAutostart(autostart);
-        using (var own = Registry.CurrentUser.CreateSubKey(OwnKey)) own.SetValue("Root", Root);
+        RememberRoot();
         ReadResults();
         Save();
         CheckNow();
@@ -184,68 +151,50 @@ class Engine {
     // Into its own place, unless the same or a newer one is there
     public void PutSelf() {
         if (Same(Self, InstalledExe)) return;
-        if (File.Exists(InstalledExe)) {
-            var there = FileVersionInfo.GetVersionInfo(InstalledExe);
-            if (new Version(there.FileMajorPart, there.FileMinorPart, there.FileBuildPart, 0) >= Version) return;
-        }
-        Replace(InstalledExe, delegate(string to) { File.Copy(Self, to); });
+        if (Exists(InstalledExe) && VersionOf(InstalledExe) >= Version) return;
+        Replace(InstalledExe, delegate(string to) { CopyApp(Self, to); });
     }
+
+    static bool Exists(string path) { return File.Exists(path) || Directory.Exists(path); }
+    static void Remove(string path) { if (Directory.Exists(path)) Directory.Delete(path, true); else File.Delete(path); }
+    static void Move(string from, string to) { if (Directory.Exists(from)) Directory.Move(from, to); else File.Move(from, to); }
 
     // A running exe cannot be overwritten or deleted, but it can be renamed. Old ones go once nothing runs from them.
     public static void Replace(string file, Action<string> write) {
-        foreach (var gone in Directory.GetFiles(Path.GetDirectoryName(file), Path.GetFileName(file) + "*.old"))
-            try { File.Delete(gone); } catch (UnauthorizedAccessException) { } catch (IOException) { }
+        foreach (var gone in Directory.GetFileSystemEntries(Path.GetDirectoryName(file), Path.GetFileName(file) + "*.old"))
+            try { Remove(gone); } catch (UnauthorizedAccessException) { } catch (IOException) { }
         var old = file + "." + Guid.NewGuid().ToString("N") + ".old";
-        if (File.Exists(file)) File.Move(file, old);
+        if (Exists(file)) Move(file, old);
         try { write(file); } catch {
-            if (File.Exists(old)) { File.Delete(file); File.Move(old, file); }
+            if (Exists(old)) { if (Exists(file)) Remove(file); Move(old, file); }
             throw;
         }
     }
 
     // ---------------------------------------------------------------- waiting for WoW
 
-    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access, bool inherit, int id);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
-
-    // Only Forever: the other versions of the game have a Wow.exe as well
-    public bool GameRunning() {
-        if (Root == null) return false;
-        var found = false;
-        foreach (var p in Process.GetProcessesByName("Wow")) using (p) {
-            var handle = OpenProcess(0x1000, false, p.Id); // PROCESS_QUERY_LIMITED_INFORMATION, works for a game run as administrator too
-            if (handle == IntPtr.Zero) continue;
-            var path = new StringBuilder(1024);
-            var size = path.Capacity;
-            if (QueryFullProcessImageName(handle, 0, path, ref size) && Same(path.ToString(), Root + @"\Wow.exe")) found = true;
-            CloseHandle(handle);
-        }
-        return found;
-    }
-
     // A second watcher ends by itself, so this may be called any time
     public void StartWatcher() {
-        if (Autostart == "--watch" && File.Exists(InstalledExe)) Process.Start(InstalledExe, "--watch");
+        if (Autostart == "--watch" && Exists(InstalledExe)) LaunchWatcher(InstalledExe);
     }
 
-    // Windows cannot start one program with another, so this small part waits for WoW. It ends when the setting is gone
+    // Neither system can start one program with another, so this small part waits for WoW. It ends when the setting is gone
     // and makes room for a new version, because Windows does not delete an exe that still runs.
     public void Watch() {
-        using (var single = new Mutex(false, "ConsumatesCompanionWatch")) {
-            try { if (!single.WaitOne(0)) return; } catch (AbandonedMutexException) { }
-            var version = File.GetLastWriteTimeUtc(Self);
-            for (var before = false; Autostart == "--watch" && File.Exists(InstalledExe); Thread.Sleep(3000)) {
-                try {
-                    var now = GameRunning();
-                    if (now && !before) Process.Start(InstalledExe, "--tray");
-                    before = now;
-                    if (File.GetLastWriteTimeUtc(InstalledExe) == version) continue;
-                    single.ReleaseMutex();
-                    try { Process.Start(InstalledExe, "--watch"); return; } catch { single.WaitOne(); throw; }
-                } catch (System.ComponentModel.Win32Exception) { } // the exe is just being replaced
-            }
+        var single = TryLock("ConsumatesCompanionWatch", 0);
+        if (single == null) return;
+        var version = Stamp(Self);
+        for (var before = false; Autostart == "--watch" && Exists(InstalledExe); Thread.Sleep(3000)) {
+            try {
+                var now = GameRunning();
+                if (now && !before) Launch(InstalledExe, "--tray");
+                before = now;
+                if (Stamp(InstalledExe) == version) continue;
+                single.Dispose();
+                try { LaunchWatcher(InstalledExe); return; } catch { single = TryLock("ConsumatesCompanionWatch", 0); if (single == null) return; throw; }
+            } catch (System.ComponentModel.Win32Exception) { } catch (IOException) { } // it is just being replaced
         }
+        single.Dispose();
     }
 
     // ---------------------------------------------------------------- the loop
@@ -319,7 +268,7 @@ class Engine {
         string json;
         using (var answer = Request(Api + "/repos/" + a.Repo + "/releases/latest", "application/vnd.github+json", a.Private).GetResponse())
         using (var reader = new StreamReader(answer.GetResponseStream(), Encoding.UTF8)) json = reader.ReadToEnd();
-        var d = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(json);
+        var d = (Dictionary<string, object>)ReadJson(json);
         var tag = Regex.Match((string)d["tag_name"], @"^v?(\d+\.\d+\.\d+)$");
         if (!tag.Success) throw new InvalidDataException("unreadable version " + d["tag_name"]);
         var release = new Release { Version = new Version(tag.Groups[1].Value) };
@@ -333,7 +282,7 @@ class Engine {
 
     // Downloads and checks; nothing that fails its checksum stays on disk
     string Download(string url, string hash, bool signed, Action<int> progress) {
-        var file = Data + @"\" + Guid.NewGuid().ToString("N") + ".tmp"; // the sign-in downloads on its own thread
+        var file = Data + "/" + Guid.NewGuid().ToString("N") + ".tmp"; // the sign-in downloads on its own thread
         try {
             using (var answer = Request(url, "application/octet-stream", signed).GetResponse())
             using (var from = answer.GetResponseStream())
@@ -358,7 +307,7 @@ class Engine {
     // ---------------------------------------------------------------- add-ons
 
     string TocField(string folder, string field) {
-        var toc = AddOnsDir + @"\" + folder + @"\" + folder + ".toc";
+        var toc = AddOnsDir + "/" + folder + "/" + folder + ".toc";
         if (!File.Exists(toc)) return null;
         var m = Regex.Match(File.ReadAllText(toc), "^## " + field + @":[ \t]*(.+?)\s*$", RegexOptions.Multiline);
         return m.Success ? m.Groups[1].Value : null;
@@ -396,7 +345,7 @@ class Engine {
 
     // Unpacks a release over an installed add-on and keeps the old version as a backup
     void Install(string zip, string addon) {
-        var fresh = Data + @"\new";
+        var fresh = Data + "/new";
         if (Directory.Exists(fresh)) Directory.Delete(fresh, true);
         try {
             using (var archive = ZipFile.OpenRead(zip)) {
@@ -409,8 +358,8 @@ class Engine {
         } finally { File.Delete(zip); }
         foreach (var folder in Directory.GetDirectories(fresh)) {
             var name = Path.GetFileName(folder);
-            var target = AddOnsDir + @"\" + name;
-            var backup = Data + @"\backup\" + name;
+            var target = AddOnsDir + "/" + name;
+            var backup = Data + "/backup/" + name;
             if (Directory.Exists(backup)) Directory.Delete(backup, true);
             if (Directory.Exists(target)) CopyAll(target, backup);
             try { CopyAll(folder, target); } catch {
@@ -434,15 +383,14 @@ class Engine {
         if (!Same(Self, InstalledExe)) return;
         Release release;
         try { release = Latest(AddOns[0]); } catch (WebException) { return; } // Update(Consumates) has told already
-        var asset = release.Assets.FirstOrDefault(x => x.Name == ExeName);
+        var asset = release.Assets.FirstOrDefault(x => x.Name == AssetName);
         if (asset == null || release.Version <= new Version(Tag(Version))) return;
-        var file = Download(asset.Url, asset.Hash, false, p => { });
-        var inside = FileVersionInfo.GetVersionInfo(file);
-        if (inside.FileMajorPart != release.Version.Major || inside.FileMinorPart != release.Version.Minor || inside.FileBuildPart != release.Version.Build) {
-            File.Delete(file);
+        var file = Unpack(Download(asset.Url, asset.Hash, false, p => { }));
+        if (VersionOf(file) != new Version(Tag(release.Version) + ".0")) {
+            Remove(file);
             throw new InvalidDataException("the companion in the release has another version, skipped"); // else it would restart forever
         }
-        Replace(InstalledExe, delegate(string to) { File.Move(file, to); });
+        Replace(InstalledExe, delegate(string to) { Move(file, to); });
         Log("Companion updated to " + Tag(release.Version));
         Restart();
     }
@@ -470,7 +418,7 @@ class Engine {
             string[] known;
             n.Title = Known.TryGetValue(n.Folder, out known) ? known[0] : n.Folder;
             n.Url = known == null ? null : known[1];
-            var dir = AddOnsDir + @"\" + n.Folder;
+            var dir = AddOnsDir + "/" + n.Folder;
             n.Installed = Directory.Exists(dir) && Directory.GetFiles(dir, n.Folder + "*.toc").Length > 0; // some ship Name_Flavor.toc
         }
         var news = needs.Where(n => !n.Installed && !Needs.Any(o => o.Folder == n.Folder && !o.Installed)).Select(n => n.Title).ToArray();
@@ -487,16 +435,23 @@ class Engine {
     // ---------------------------------------------------------------- signing in, with GitHub's own tool
 
     string Gh() {
-        var own = Root == null ? null : Data + @"\gh.exe";
+        var own = Root == null ? null : Path.Combine(Data, "gh" + Exe);
         if (own != null && File.Exists(own)) return own;
-        return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Select(p => p.Trim()).Where(p => p != "" && p.IndexOfAny(Path.GetInvalidPathChars()) < 0)
-            .Select(p => Path.Combine(p, "gh.exe")).FirstOrDefault(File.Exists);
+        return SearchPath.Split(Path.PathSeparator).Select(p => p.Trim()).Where(p => p != "" && p.IndexOfAny(Path.GetInvalidPathChars()) < 0)
+            .Select(p => Path.Combine(p, "gh" + Exe)).FirstOrDefault(File.Exists);
     }
 
     public bool HasGh { get { return Gh() != null; } }
 
     static ProcessStartInfo Quiet(string exe, string arguments) {
         return new ProcessStartInfo(exe, arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+    }
+
+    // One program out of a downloaded ZIP
+    static void Extract(string zip, string name, string to) {
+        using (var archive = ZipFile.OpenRead(zip)) archive.Entries.First(e => Regex.IsMatch(e.Name, "^" + name + "[\\w-]*" + Regex.Escape(Exe) + "$")).ExtractToFile(to, true);
+        File.Delete(zip);
+        MakeRunnable(to);
     }
 
     void ReadSignIn() {
@@ -523,9 +478,8 @@ class Engine {
             try {
                 if (Gh() == null) {
                     Directory.CreateDirectory(Data);
-                    var zip = Download(GhUrl, GhHash, false, p => SignInText = "Downloading GitHub's sign-in tool" + (p < 0 ? "" : ", " + p + "%"));
-                    using (var archive = ZipFile.OpenRead(zip)) archive.Entries.First(e => e.Name == "gh.exe").ExtractToFile(Data + @"\gh.exe", true);
-                    File.Delete(zip);
+                    var zip = Download(GhUrl + GhZip, GhHash, false, p => SignInText = "Downloading GitHub's sign-in tool" + (p < 0 ? "" : ", " + p + "%"));
+                    Extract(zip, "gh", Path.Combine(Data, "gh" + Exe));
                 }
                 var start = Quiet(Gh(), "auth login --hostname github.com --git-protocol https --web --skip-ssh-key");
                 start.EnvironmentVariables["GH_PROMPT_DISABLED"] = "1";
@@ -539,7 +493,7 @@ class Engine {
                         if (!code.Success) continue;
                         SignInText = "Enter " + code.Value + " on github.com/login/device";
                         Changed();
-                        Process.Start("https://github.com/login/device");
+                        OpenUrl("https://github.com/login/device");
                     }
                     p.WaitForExit();
                 }
@@ -559,10 +513,8 @@ class Engine {
         if (SimReady) return;
         SimProblem = null;
         try {
-            var zip = Download(SimUrl, SimHash, false, p => SimPercent = p);
-            using (var archive = ZipFile.OpenRead(zip))
-                archive.Entries.First(e => e.Name.StartsWith("wowsimcli") && e.Name.EndsWith(".exe")).ExtractToFile(SimExe, true);
-            File.Delete(zip);
+            var zip = Download(SimUrl + SimZip, SimHash, false, p => SimPercent = p);
+            Extract(zip, "wowsimcli", SimExe);
             Log("WoWSims " + SimVersion + " installed");
         } catch (Exception e) { SimProblem = "Download failed: " + e.Message; throw; }
     }
@@ -588,8 +540,8 @@ class Engine {
         var slots = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var id in ids.Where(Items.ContainsKey))
             foreach (var slot in Items[id][0].Split(' ')) slots[slot] = slots.ContainsKey(slot) ? slots[slot] + ", " + Items[id][1] : Items[id][1];
-        File.WriteAllText(Data + @"\run.siml", template.Replace("{{bonus}}", bonus).Replace("{{consumables}}", string.Join("\n", slots.Select(s => "  " + s.Key + " " + s.Value))), Utf8);
-        using (var p = Process.Start(Quiet(SimExe, "sim --infile \"" + Data + "\\run.siml\""))) {
+        File.WriteAllText(Data + "/run.siml", template.Replace("{{bonus}}", bonus).Replace("{{consumables}}", string.Join("\n", slots.Select(s => "  " + s.Key + " " + s.Value))), Utf8);
+        using (var p = Process.Start(Quiet(SimExe, "sim --infile \"" + Data + "/run.siml\""))) {
             var errors = new StringBuilder();
             p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { errors.Append(e.Data); };
             p.BeginErrorReadLine();
@@ -659,7 +611,7 @@ class Engine {
         new object[] { "SpellPenetration", "stats(spell_piercing=20)", 20 }, new object[] { "MeleeDps", "pseudo_stats(main_hand_dps=5)", 5 },
     };
 
-    bool WantsWeights(string spec) { return spec == "ENHANCEMENT" && File.Exists(AddOnsDir + @"\StormScore\StormScore.toc"); }
+    bool WantsWeights(string spec) { return spec == "ENHANCEMENT" && File.Exists(AddOnsDir + "/StormScore/StormScore.toc"); }
 
     string AddWeights(string export, string line) {
         var x = export.Split(';');
@@ -694,7 +646,7 @@ class Engine {
     }
 
     void ReadResults() {
-        var file = AddOnsDir + @"\Consumates_Sim\Data.lua";
+        var file = AddOnsDir + "/Consumates_Sim/Data.lua";
         lock (results) {
             results.Clear();
             if (File.Exists(file))
@@ -711,11 +663,11 @@ class Engine {
         string[] lines;
         lock (results) lines = results.Values.ToArray();
         foreach (var name in new[] { "Consumates_Sim", "Consumates_SimLive" }) {
-            var dir = AddOnsDir + @"\" + name;
+            var dir = AddOnsDir + "/" + name;
             Directory.CreateDirectory(dir);
-            File.WriteAllText(dir + @"\" + name + ".toc", "## Interface: 16001\n## Title: Consumates Sim values\n## Notes: Written by the Consumates Companion.\n## Version: "
+            File.WriteAllText(dir + "/" + name + ".toc", "## Interface: 16001\n## Title: Consumates Sim values\n## Notes: Written by the Consumates Companion.\n## Version: "
                 + SimVersion + "\n" + (name == "Consumates_SimLive" ? "## LoadOnDemand: 1\n" : "") + "\nData.lua\n", Utf8);
-            File.WriteAllText(dir + @"\Data.lua", "ConsumatesSim = {\n" + string.Join("\n", lines) + "\n}\n", Utf8);
+            File.WriteAllText(dir + "/Data.lua", "ConsumatesSim = {\n" + string.Join("\n", lines) + "\n}\n", Utf8);
         }
     }
 
@@ -723,10 +675,10 @@ class Engine {
         var all = simAgain;
         simAgain = false;
         if (all) skipped.Clear();
-        var accounts = Root + @"\WTF\Account";
+        var accounts = Root + "/WTF/Account";
         if (!Directory.Exists(accounts)) return;
         foreach (var account in Directory.GetDirectories(accounts)) {
-            var file = account + @"\SavedVariables\Consumates.lua";
+            var file = account + "/SavedVariables/Consumates.lua";
             if (!File.Exists(file)) continue;
             foreach (Match m in Export.Matches(File.ReadAllText(file, Utf8))) {
                 var export = m.Groups[1].Value;

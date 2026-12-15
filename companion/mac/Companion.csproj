@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Built by build.sh. Extra/StartupObject: the tests put their own Main in. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ConsumatesCompanion</AssemblyName>
+    <StartupObject>$(MainClass)</StartupObject>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- the engine also has to build with the old compiler of Windows -->
+    <NoWarn>SYSLIB0014;CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Engine.cs;../Changelog.cs;Mac.cs;MacApp.cs" />
+    <Compile Include="$(Extra)" Condition="'$(Extra)' != ''" />
+    <EmbeddedResource Include="../ENHANCEMENT.siml;../ROGUE.siml;../LICENSE-WoWSims.txt;../companion.ico" LogicalName="%(Filename)%(Extension)" />
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Native" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Headless" Version="11.3.23" Condition="'$(Headless)' != ''" />
+  </ItemGroup>
+</Project>

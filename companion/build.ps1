@@ -20,7 +20,7 @@ try {
         "/lib:$net\WPF" /r:PresentationCore.dll /r:PresentationFramework.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:UIAutomationTypes.dll `
         /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
         "/res:$PSScriptRoot\companion.ico,companion.ico" "/res:$PSScriptRoot\ENHANCEMENT.siml,ENHANCEMENT.siml" "/res:$PSScriptRoot\ROGUE.siml,ROGUE.siml" `
-        "/res:$PSScriptRoot\LICENSE-WoWSims.txt,LICENSE-WoWSims.txt" "$PSScriptRoot\Engine.cs" "$PSScriptRoot\Changelog.cs" "$PSScriptRoot\App.cs" $info $Extra
+        "/res:$PSScriptRoot\LICENSE-WoWSims.txt,LICENSE-WoWSims.txt" "$PSScriptRoot\Engine.cs" "$PSScriptRoot\Windows.cs" "$PSScriptRoot\Changelog.cs" "$PSScriptRoot\App.cs" $info $Extra
     if ($LASTEXITCODE) { throw 'Build failed' }
 } finally { Remove-Item -LiteralPath $info }
 Write-Host "ConsumatesCompanion $Version -> $((Resolve-Path $Out).Path)"

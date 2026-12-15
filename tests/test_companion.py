@@ -1,14 +1,34 @@
-"""Builds the companion and lets it update from a fake GitHub. Run: python tests/test_companion.py"""
-import hashlib, http.server, io, json, os, pathlib, re, shutil, subprocess, tempfile, threading, zipfile
+"""Builds the companion and lets it update from a fake GitHub, on Windows or on a Mac. Run: python tests/test_companion.py"""
+import hashlib, http.server, io, json, os, pathlib, platform, re, shutil, subprocess, sys, tempfile, threading, zipfile
 HERE = pathlib.Path(__file__).resolve().parent.parent
-root = pathlib.Path(tempfile.mkdtemp())
+MAC, ARM = sys.platform == "darwin", platform.machine() == "arm64"
+root = pathlib.Path(tempfile.mkdtemp()).resolve()
 game, bin_ = root / "game", root / "bin"
 addons, data = game / "Interface/AddOns", game / "ConsumatesCompanion"
 for d in (addons, data, bin_): d.mkdir(parents=True)
-CSC = pathlib.Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+EXE, APP = ("", ".app") if MAC else (".exe", ".exe")
+OWN = "Consumates Companion.app" if MAC else "ConsumatesCompanion.exe"  # its name once installed
+ASSET = f"ConsumatesCompanion-mac-{'apple-silicon' if ARM else 'intel'}.zip" if MAC else OWN
 
-def build(version, out, *more):
-    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(HERE / "companion/build.ps1"), "-Version", version, "-Out", str(out), *map(str, more)], check=True, capture_output=True)
+def build(version, out, extra=None, main=None):
+    if MAC: cmd = ["bash", HERE / "companion/mac/build.sh", version, out, "arm64" if ARM else "x64"] + ([f"-p:Extra={extra}", f"-p:MainClass={main}"] if extra else [])
+    else: cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", HERE / "companion/build.ps1", "-Version", version, "-Out", out] + (["-Extra", extra, "-Main", main] if extra else [])
+    r = subprocess.run(list(map(str, cmd)), capture_output=True, text=True, errors="replace")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+def program(app): return app / "Contents/MacOS/ConsumatesCompanion" if MAC else app
+def packed(app):  # as it is attached to a release
+    if not MAC: return app.read_bytes()
+    subprocess.run(["ditto", "-c", "-k", "--keepParent", app, root / "app.zip"], check=True)
+    return (root / "app.zip").read_bytes()
+
+def fake(path, mac, windows):  # a stand-in for a tool
+    if MAC:
+        path.write_text("#!/bin/sh\n" + mac + "\n"); path.chmod(0o755)
+        return
+    (root / "fake.cs").write_text(windows)
+    csc = pathlib.Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    subprocess.run([str(csc), "/nologo", f"/out:{path}", str(root / "fake.cs")], check=True, capture_output=True)
 
 releases, seen, files = {}, [], {}  # repo -> release; (host, path, token); name -> bytes
 class GitHub(http.server.BaseHTTPRequestHandler):
@@ -50,15 +70,16 @@ def settings(names, sim=0): (data / "settings.txt").write_text(f"addons={names}\
 
 def run(exe=None):
     log = data / "log.txt"; log.unlink(missing_ok=True); seen.clear()
-    env = dict(os.environ, PATH=f"{bin_};{os.environ['WINDIR']}\\System32")
-    r = subprocess.run([str(exe or root / "companion.exe"), "--once", "--root", str(game), "--api", API], env=env, timeout=120)
+    env = dict(os.environ, PATH=f"{bin_}:/usr/bin:/bin" if MAC else f"{bin_};{os.environ['WINDIR']}\\System32")
+    r = subprocess.run([str(program(exe or first)), "--once", "--root", str(game), "--api", API], env=env, timeout=120)
     assert r.returncode == 0, r.returncode
     return log.read_text(encoding="utf-8") if log.exists() else ""
 
 toc = lambda v, deps="": f"## Version: {v}\n## Dependencies: {deps}\n"
 try:
-    build("1.0.0", root / "companion.exe")
-    r = subprocess.run([str(root / "companion.exe"), "--once", "--root", str(game), "--api", API], timeout=60)
+    first = root / "first" / OWN
+    build("1.0.0", first)
+    r = subprocess.run([str(program(first)), "--once", "--root", str(game), "--api", API], timeout=60)
     assert r.returncode == 1 and not seen and not list(addons.iterdir()), "nothing happens before the setup"
 
     # update, backup, leftovers, sub add-ons
@@ -96,8 +117,8 @@ try:
     release("Oathbreaker", "1.0.0", {"Oathbreaker/Oathbreaker.toc": toc("1.0.0")})
     run()
     assert not (addons / "Oathbreaker").exists() and not any("Oathbreaker" in p for _, p, _ in seen)
-    (root / "gh.cs").write_text('class P { static int Main(string[] a) { if (a[0] != "auth" || a[1] != "token") return 1; System.Console.WriteLine("secret"); return 0; } }')
-    subprocess.run([str(CSC), "/nologo", f"/out:{bin_ / 'gh.exe'}", str(root / "gh.cs")], check=True, capture_output=True)
+    fake(bin_ / f"gh{EXE}", '[ "$1 $2" = "auth token" ] && echo secret',
+         'class P { static int Main(string[] a) { if (a[0] != "auth" || a[1] != "token") return 1; System.Console.WriteLine("secret"); return 0; } }')
     assert "Oathbreaker updated to 1.0.0" in run()
     assert (addons / "Oathbreaker/Oathbreaker.toc").exists()
     for host, path, token in seen:
@@ -105,19 +126,20 @@ try:
 
     # itself: only from its own place, only the version the release says
     settings("Consumates")
-    own = data / "ConsumatesCompanion.exe"
-    shutil.copy(root / "companion.exe", own)
-    release("Consumates", "4.0.0", {"Consumates/Consumates.toc": toc("4.0.0")}, extra={"ConsumatesCompanion.exe": own.read_bytes()})
-    assert "another version, skipped" in run(own) and own.read_bytes() == (root / "companion.exe").read_bytes()
-    build("4.0.0", root / "next.exe")
-    release("Consumates", "4.0.0", {"Consumates/Consumates.toc": toc("4.0.0")}, extra={"ConsumatesCompanion.exe": (root / "next.exe").read_bytes()})
+    own, after = data / OWN, root / "next" / OWN
+    (shutil.copytree if MAC else shutil.copy)(first, own)
+    same = lambda a, b: program(a).read_bytes() == program(b).read_bytes()
+    release("Consumates", "4.0.0", {"Consumates/Consumates.toc": toc("4.0.0")}, extra={ASSET: packed(own)})
+    assert "another version, skipped" in run(own) and same(own, first)
+    build("4.0.0", after)
+    release("Consumates", "4.0.0", {"Consumates/Consumates.toc": toc("4.0.0")}, extra={ASSET: packed(after)})
     assert "Companion updated" not in run() and "Companion updated to 4.0.0" in run(own)
-    assert own.read_bytes() == (root / "next.exe").read_bytes()
+    assert same(own, after)
     assert "Companion updated" not in run(own), "and then it is done"
 
     # stat weights: only with StormScore, once per gear
-    (root / "sim.cs").write_text('class P { static void Main(string[] a) { var t = System.IO.File.ReadAllText(a[2]); System.Console.Write("{\\"raidMetrics\\":{\\"dps\\":{\\"avg\\":" + (t.Contains("(strength=40)") ? 120 : 100)); } }')
-    subprocess.run([str(CSC), "/nologo", f"/out:{data / 'wowsimcli-1.0.63.exe'}", str(root / "sim.cs")], check=True, capture_output=True)
+    fake(data / f"wowsimcli-1.0.63{EXE}", """grep -q '(strength=40)' "$3" && d=120 || d=100; printf '{"raidMetrics":{"dps":{"avg":%s' $d""",
+         'class P { static void Main(string[] a) { var t = System.IO.File.ReadAllText(a[2]); System.Console.Write("{\\"raidMetrics\\":{\\"dps\\":{\\"avg\\":" + (t.Contains("(strength=40)") ? 120 : 100)); } }')
     saved = game / "WTF/Account/X/SavedVariables"; saved.mkdir(parents=True)
     (saved / "Consumates.lua").write_text('["sim"] = "SIM1;A B;ENHANCEMENT;Orc;60;1-2-3;head=1:0:0;13452:6:4",\n["sim"] = "SIM1;C D;ROGUE;Orc;60;1-2-3;head=1:0:0;13452:6:4",')
     settings("", 1)
@@ -139,7 +161,7 @@ try:
 static class Check {
     static void Is(bool ok, string what) { if (!ok) { Console.Error.WriteLine(what); Environment.Exit(1); } }
     static int Main(string[] a) {
-        if (a.Length == 0) { Thread.Sleep(60000); return 0; } // plays Wow.exe
+        if (a.Length == 0) { Thread.Sleep(60000); return 0; } // plays the game
         var e = new Engine { Root = a[0] };
         e.Load();
         Is(e.CloseWithWow && e.MayClose && !e.UseSim, "settings from before 0.3.0 close with WoW");
@@ -147,16 +169,17 @@ static class Check {
         var again = new Engine { Root = a[0] }; again.Load(); Is(!again.Setting("close") && !again.UseSim && again.Chosen.Contains("Consumates"), "kept");
         e.Switch("close", true); e.Manual = true; Is(!e.MayClose, "opened by hand it stays");
         foreach (var c in Change.Log) if (c.Key != null) e.Setting(c.Key);
+        var wow = a[2];
         foreach (var dir in new[] { a[1], a[0] }) {
             Is(!e.GameRunning(), "no game yet");
-            using (var p = Process.Start(new ProcessStartInfo(dir + "/Wow.exe") { UseShellExecute = false })) {
+            using (var p = Process.Start(new ProcessStartInfo(dir + wow) { UseShellExecute = false })) {
                 Thread.Sleep(500); var found = e.GameRunning(); p.Kill(); p.WaitForExit();
                 Is(found == (dir == a[0]), dir);
             }
         }
         // updating while the watcher still runs from the file before
         var exe = a[0] + "/ConsumatesCompanion/x.exe";
-        System.IO.File.Copy(a[0] + "/Wow.exe", exe + ".old"); System.IO.File.Copy(a[0] + "/Wow.exe", exe);
+        System.IO.File.Copy(a[0] + wow, exe + ".old"); System.IO.File.Copy(a[0] + wow, exe);
         using (var p = Process.Start(new ProcessStartInfo(exe + ".old") { UseShellExecute = false })) {
             Thread.Sleep(300);
             try { for (var i = 0; i < 2; i++) Engine.Replace(exe, to => System.IO.File.WriteAllText(to, "new")); } finally { p.Kill(); p.WaitForExit(); }
@@ -167,11 +190,15 @@ static class Check {
         return 0;
     }
 }""")
-    build("1.0.0", root / "check.exe", "-Extra", root / "check.cs", "-Main", "Check")
-    (root / "retail").mkdir()
-    for d in (game, root / "retail"): shutil.copy(root / "check.exe", d / "Wow.exe")
+    check = root / f"check{APP}"
+    build("1.0.0", check, root / "check.cs", "Check")
+    wow = "/World of Warcraft.app/Contents/MacOS/World of Warcraft" if MAC else "/Wow.exe"
+    for d in (game, root / "retail"):
+        to = pathlib.Path(str(d) + wow)
+        to.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(program(check), to)
     settings("Consumates")
-    r = subprocess.run([str(root / "check.exe"), str(game), str(root / "retail")], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([str(program(check)), str(game), str(root / "retail"), wow], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     print("companion ok")
 finally:

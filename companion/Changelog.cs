@@ -5,6 +5,7 @@ class Change {
     public Change(string version, string title, string text, string key = null) { Version = version; Title = title; Text = text; Key = key; }
 
     public static readonly Change[] Log = {
+        new Change("0.4.0", "Also for Mac", "The companion runs on macOS too, with its icon in the menu bar."),
         new Change("0.3.3", "Starts again after an update", "It no longer stumbles over its own helper, and it tells you if something goes wrong."),
         new Change("0.3.2", "Your gear reaches the sim", "The add-on now recognises your spec by your talent points. Before, no gear was saved on Forever."),
         new Change("0.3.2", "Check now answers", "The button shows that it is checking, and next to it stands when it last did."),
