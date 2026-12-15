@@ -866,14 +866,25 @@ end
 -------------------------------------------------------------------------------
 -- City strip: what is missing, once per visit
 -------------------------------------------------------------------------------
+local STRIP_ICONS = 14
 local inCity = false
 local function updateStrip(plan)
 	local city = ns.InCity()
 	if not city then dismissed = false end
 	inCity = city
-	local rows = {}
+	local rows, known = {}, {} -- one entry per item, even if part of it is in the bank and the rest has to be bought
 	for _, g in ipairs(plan and plan.groups or {}) do
-		for _, r in ipairs(g.rows) do if not r.mat then rows[#rows + 1] = r end end
+		for _, r in ipairs(g.rows) do
+			if not r.mat then
+				local row = known[r.id]
+				if not row then
+					row = { id = r.id, n = 0, from = {} }
+					known[r.id], rows[#rows + 1] = row, row
+				end
+				row.n = row.n + r.n
+				row.from[#row.from + 1] = r.n .. " " .. groupTitle(g)
+			end
+		end
 	end
 	placing = placing and win:IsShown() and tab == "Options"
 	local show = placing or inCity and ns.DB().set.city and not dismissed and #rows > 0 and not (win and win:IsShown()) and not InCombatLockdown()
@@ -901,14 +912,28 @@ local function updateStrip(plan)
 		end)
 		panel(strip)
 		strip.icons = {}
-		for i = 1, 6 do
-			local t = strip:CreateTexture(nil, "ARTWORK")
-			t:SetSize(34, 34)
-			t:SetPoint("LEFT", 2 + (i - 1) * 36, 0)
-			t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-			t.count = EUI.MakeFont(strip, 11, "OUTLINE", 1, 1, 1)
-			t.count:SetPoint("BOTTOMRIGHT", t, -1, 2)
-			strip.icons[i] = t
+		for i = 1, STRIP_ICONS do
+			local b = CreateFrame("Button", nil, strip) -- takes the mouse for its tooltip, clicks and drags are the strip's
+			b:SetSize(34, 34)
+			b:SetPoint("LEFT", 2 + (i - 1) * 36, 0)
+			b.icon = b:CreateTexture(nil, "ARTWORK")
+			b.icon:SetAllPoints()
+			b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			b.count = EUI.MakeFont(b, 11, "OUTLINE", 1, 1, 1)
+			b.count:SetPoint("BOTTOMRIGHT", -1, 2)
+			b:RegisterForDrag("LeftButton")
+			for _, script in ipairs({ "OnClick", "OnDragStart", "OnDragStop" }) do
+				b:SetScript(script, function() strip:GetScript(script)(strip) end)
+			end
+			b:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+				GameTooltip:SetItemByID(self.row.id)
+				GameTooltip:AddLine(("%d missing"):format(self.row.n), accent())
+				for _, from in ipairs(self.row.from) do GameTooltip:AddLine(from, 1, 1, 1) end
+				GameTooltip:Show()
+			end)
+			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			strip.icons[i] = b
 		end
 		strip.label = text(strip, 12)
 		local function placed()
@@ -934,15 +959,19 @@ local function updateStrip(plan)
 			strip:Hide()
 		end)
 	end
-	local n = math.min(#rows, 6)
-	for i, t in ipairs(strip.icons) do
-		t:SetShown(i <= n)
-		t.count:SetText(i <= n and rows[i].n or "")
-		if i <= n then t:SetTexture(C_Item.GetItemIconByID(rows[i].id)) end
+	local n = math.min(#rows, STRIP_ICONS)
+	for i, b in ipairs(strip.icons) do
+		b:SetShown(i <= n)
+		if i <= n then
+			b.row = rows[i]
+			b.icon:SetTexture(C_Item.GetItemIconByID(rows[i].id))
+			b.count:SetText(rows[i].n)
+		end
 	end
 	strip.label:ClearAllPoints()
 	strip.label:SetPoint("LEFT", 2 + n * 36 + 8, 0)
-	strip.label:SetText(placing and "Drag me, then click" or ("%d missing, %s"):format(#rows, ns.Money(plan.stats.cost)))
+	strip.label:SetText(placing and "Drag me, then click"
+		or (#rows > n and "+" .. #rows - n .. " more, " or "") .. (plan.stats.cost > 0 and ns.Money(plan.stats.cost) .. " to go" or "ready to collect"))
 	strip:SetWidth(n * 36 + strip.label:GetStringWidth() + 46)
 	strip:Show()
 end

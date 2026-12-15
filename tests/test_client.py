@@ -19,6 +19,7 @@ W.__index = function(self, key)
 	if type(key) == "string" and key:match("^%u") then return function() end end
 end
 function W:SetScript(n, f) self.scripts[n] = f end
+function W:GetScript(n) return self.scripts[n] end
 function W:Show() self.shown = true end
 function W:Hide() self.shown = false end
 function W:SetShown(s) self.shown = s and true or false end
@@ -200,6 +201,10 @@ X("ConsumatesStrip.scripts.OnClick(ConsumatesStrip) ConsumatesWindow:Hide() Fire
 assert E("ConsumatesStrip.shown") is False
 X("ZONE = nil Fire('ZONE_CHANGED_NEW_AREA') Run(1) ZONE = 'Area 1637' Fire('ZONE_CHANGED_NEW_AREA') Run(1)")
 assert E("ConsumatesStrip.shown") is True
+shown = E("(function() local n = 0 for _, b in ipairs(ConsumatesStrip.icons) do if b.shown then n = n + 1 end end return n end)()")
+assert shown == E("#ns.Plan().stats.missing") > 6 and "to go" in E("ConsumatesStrip.label.text"), "every missing item has its icon"
+X("tips = {} GameTooltip.AddLine = function(_, t) tips[#tips + 1] = t end local b = ConsumatesStrip.icons[2] b.scripts.OnEnter(b) GameTooltip.AddLine = nil")
+assert re.fullmatch(r"\d+ missing", E("tips[1]")) and "Auction House" in E("tips[2]"), E("tips[2]")
 # the strip can be dragged, and shown from the settings to place it, outside of a city too
 X("ConsumatesStrip.scripts.OnDragStop(ConsumatesStrip)")
 assert [E(f"ConsumatesStrip.point[{i}]") for i in (1, 3, 4, 5)] == ["TOP", "BOTTOMLEFT", 400, 700] and E("ns.DB().stripPoint[1]") == 400
