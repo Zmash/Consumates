@@ -9,7 +9,14 @@ permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-15
+    # Apple silicon is often fully booked: whichever gets a machine first has the ZIPs, both build both
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64, chip: apple-silicon }
+          - { os: macos-15-intel, arch: x64, chip: intel }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -24,21 +31,23 @@ jobs:
           done
           codesign --verify --deep --strict --verbose "build/apple-silicon/Consumates Companion.app"
           ls -la build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zips-${{ matrix.chip }}
+          path: build/*.zip
       - name: Engine test
         run: python3 tests/test_companion.py
       - name: Pictures
         run: |
-          companion/mac/build.sh "" build/shots.app arm64 -p:Extra="$PWD/tests/mac/Shots.cs" -p:MainClass=Shots -p:Headless=true
+          companion/mac/build.sh "" build/shots.app ${{ matrix.arch }} -p:Extra="$PWD/tests/mac/Shots.cs" -p:MainClass=Shots -p:Headless=true
           mkdir -p build/pictures build/root/ConsumatesCompanion
           echo "sim=1" > build/root/ConsumatesCompanion/settings.txt
           build/shots.app/Contents/MacOS/ConsumatesCompanion "$PWD/build/pictures" "$PWD/build/root"
       - name: Live
         if: always()
-        run: bash tests/mac/live.sh "build/apple-silicon/Consumates Companion.app" build/shots.app build/pictures
+        run: bash tests/mac/live.sh "build/${{ matrix.chip }}/Consumates Companion.app" build/shots.app build/pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac
-          path: |
-            build/*.zip
-            build/pictures
+          name: pictures-${{ matrix.chip }}
+          path: build/pictures
