@@ -30,6 +30,7 @@ function W:GetStringWidth() return #(self.text or "") * 6 end
 function W:GetWidth() return 58 end
 function W:SetPoint(...) self.point = { ... } end
 function W:GetTop() return 700 end
+function W:GetCenter() return 400, 300 end
 function W:GetLeft() return 100 end
 function W:GetVerticalScroll() return 30 end
 function W:RegisterEvent(e) self.events[e] = true end
@@ -40,6 +41,7 @@ function W:SetItemByID(id) assert(id) end
 local function new() return setmetatable({ scripts = {}, events = {}, shown = true }, W) end
 function W:CreateTexture() return new() end
 function CreateFrame(_, name) local f = new() frames[#frames + 1] = f if name then _G[name] = f end return f end
+function allframes() return frames end
 function Fire(event, ...) for _, f in ipairs(frames) do if f.events[event] then f.scripts.OnEvent(f, event, ...) end end end
 function Run(seconds)
 	local till = clock + seconds
@@ -198,6 +200,16 @@ X("ConsumatesStrip.scripts.OnClick(ConsumatesStrip) ConsumatesWindow:Hide() Fire
 assert E("ConsumatesStrip.shown") is False
 X("ZONE = nil Fire('ZONE_CHANGED_NEW_AREA') Run(1) ZONE = 'Area 1637' Fire('ZONE_CHANGED_NEW_AREA') Run(1)")
 assert E("ConsumatesStrip.shown") is True
+# the strip can be dragged, and shown from the settings to place it, outside of a city too
+X("ConsumatesStrip.scripts.OnDragStop(ConsumatesStrip)")
+assert [E(f"ConsumatesStrip.point[{i}]") for i in (1, 3, 4, 5)] == ["TOP", "BOTTOMLEFT", 400, 700] and E("ns.DB().stripPoint[1]") == 400
+X("ZONE = nil Fire('ZONE_CHANGED_NEW_AREA') ns.Toggle('Options') Run(1)")
+assert E("ConsumatesStrip.shown") is False
+MOVE = "for _, f in ipairs(allframes()) do if f.run and f.left and (f.left.text or ''):find('^Move the city') then f.run() break end end Run(1)"
+X(MOVE); assert E("ConsumatesStrip.shown") is True and "Drag me" in E("ConsumatesStrip.label.text")
+X("ConsumatesStrip.scripts.OnClick(ConsumatesStrip) Run(1)"); assert E("ConsumatesStrip.shown") is False and E("ConsumatesWindow.shown") is True
+X(MOVE); X("ns.Toggle('Shopping') ns.Changed() Run(1)"); assert E("ConsumatesStrip.shown") is False, "leaving the settings ends it"
+X("ZONE = 'Area 1637' Fire('ZONE_CHANGED_NEW_AREA') Run(1)")
 # auction house, vendor
 X("ns.Toggle('Shopping') Fire('AUCTION_HOUSE_SHOW') Run(1) ConsumatesWindow.foot.main.run()")
 assert E("#searched") >= 8

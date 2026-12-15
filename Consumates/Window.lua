@@ -29,6 +29,7 @@ local FOOT, LEAST = 38, 160 -- height of the footer, and of the scrolled part at
 
 local win, strip, copy, launcher
 local mate -- the mate this window shops for, or nil
+local placing = false -- the city strip is shown to be moved
 local tab, dismissed = "Shopping", false
 local refresh
 
@@ -524,6 +525,17 @@ function pages.Options()
 			refresh()
 		end
 	end
+	local b = line(40)
+	b.left:SetPoint("RIGHT", -56, 0)
+	b.left:SetWordWrap(true)
+	b.left:SetText("Move the city reminder\n|cff8f8d8aShows it now, so you can drag it|r")
+	b.right:SetText(placing and "Done" or "Show")
+	b.right:SetTextColor(accent())
+	b.hover = true
+	b.run = function()
+		placing = not placing
+		ns.Changed()
+	end
 	footer("Version " .. (C_AddOns.GetAddOnMetadata(ADDON, "Version") or "?"))
 end
 
@@ -673,7 +685,11 @@ local function createWindow()
 
 	win.tabs = {}
 	for i, name in ipairs(TABS) do
-		local b = button(win, function() tab = name; refresh() end)
+		local b = button(win, function()
+			tab = name
+			refresh()
+			if placing then ns.Changed() end
+		end)
 		b:SetSize((W - 8) / #TABS, 22)
 		b:SetPoint("TOPLEFT", 4 + (i - 1) * (W - 8) / #TABS, -30)
 		b.bg = fillBg(b, 1, 1, 1, 0.05)
@@ -760,6 +776,7 @@ local function createWindow()
 	EUI.MakeBorder(win.foot.second, 1, 1, 1, 0.3)
 	win:Pin()
 	win:Hide()
+	win:SetScript("OnHide", ns.Changed)
 end
 
 local drawn -- the page shown last
@@ -858,7 +875,8 @@ local function updateStrip(plan)
 	for _, g in ipairs(plan and plan.groups or {}) do
 		for _, r in ipairs(g.rows) do if not r.mat then rows[#rows + 1] = r end end
 	end
-	local show = inCity and ns.DB().set.city and not dismissed and #rows > 0 and not (win and win:IsShown()) and not InCombatLockdown()
+	placing = placing and win:IsShown() and tab == "Options"
+	local show = placing or inCity and ns.DB().set.city and not dismissed and #rows > 0 and not (win and win:IsShown()) and not InCombatLockdown()
 	if not show then
 		if strip then strip:Hide() end
 		return
@@ -866,7 +884,21 @@ local function updateStrip(plan)
 	if not strip then
 		strip = CreateFrame("Button", "ConsumatesStrip", UIParent)
 		strip:SetHeight(38)
-		strip:SetPoint("TOP", 0, -140)
+		local at = ns.DB().stripPoint
+		if at then strip:SetPoint("TOP", UIParent, "BOTTOMLEFT", at[1], at[2]) else strip:SetPoint("TOP", 0, -140) end
+		strip:SetFrameStrata("HIGH")
+		strip:SetMovable(true)
+		strip:SetClampedToScreen(true)
+		strip:RegisterForDrag("LeftButton")
+		strip:SetScript("OnDragStart", strip.StartMoving)
+		strip:SetScript("OnDragStop", function(self)
+			self:StopMovingOrSizing()
+			-- held at the middle of its top edge: its width changes with the list
+			local x, top = self:GetCenter(), self:GetTop()
+			self:ClearAllPoints()
+			self:SetPoint("TOP", UIParent, "BOTTOMLEFT", x, top)
+			ns.DB().stripPoint = { x, top }
+		end)
 		panel(strip)
 		strip.icons = {}
 		for i = 1, 6 do
@@ -879,7 +911,14 @@ local function updateStrip(plan)
 			strip.icons[i] = t
 		end
 		strip.label = text(strip, 12)
+		local function placed()
+			if not placing then return false end
+			placing = false
+			ns.Changed()
+			return true
+		end
 		strip:SetScript("OnClick", function()
+			if placed() then return end
 			dismissed = true
 			strip:Hide()
 			mate = nil -- the strip shows the own list
@@ -890,6 +929,7 @@ local function updateStrip(plan)
 		x:SetPoint("RIGHT", -8, 0)
 		x:SetNormalTexture(CLOSE)
 		x:SetScript("OnClick", function()
+			if placed() then return end
 			dismissed = true
 			strip:Hide()
 		end)
@@ -902,7 +942,7 @@ local function updateStrip(plan)
 	end
 	strip.label:ClearAllPoints()
 	strip.label:SetPoint("LEFT", 2 + n * 36 + 8, 0)
-	strip.label:SetText(("%d missing, %s"):format(#rows, ns.Money(plan.stats.cost)))
+	strip.label:SetText(placing and "Drag me, then click" or ("%d missing, %s"):format(#rows, ns.Money(plan.stats.cost)))
 	strip:SetWidth(n * 36 + strip.label:GetStringWidth() + 46)
 	strip:Show()
 end
