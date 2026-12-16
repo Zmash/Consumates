@@ -35,8 +35,7 @@ class SimResult {
 }
 
 partial class Engine {
-    public const string SimVersion = "1.0.63";
-    const string SimUrl = "https://github.com/wowsims/forever/releases/download/v" + SimVersion + "/";
+    const string SimRepo = "wowsims/forever";
     const string GhVersion = "2.107.0";
     const string GhUrl = "https://github.com/cli/cli/releases/download/v" + GhVersion + "/gh_" + GhVersion + "_";
     static readonly TimeSpan UpdateEvery = TimeSpan.FromHours(6);
@@ -71,10 +70,21 @@ partial class Engine {
     string AddOnsDir { get { return Path.Combine(Root, "Interface", "AddOns"); } }
     public string Data { get { return Path.Combine(Root, "ConsumatesCompanion"); } }
     string SettingsFile { get { return Path.Combine(Data, "settings.txt"); } }
-    string SimExe { get { return Path.Combine(Data, "wowsimcli-" + SimVersion + Exe); } }
+    string SimFile(string version) { return Path.Combine(Data, "wowsimcli-" + version + Exe); }
+
+    // The newest one that is installed, null without any
+    public string SimVersion {
+        get {
+            if (Root == null || !Directory.Exists(Data)) return null;
+            var best = Directory.GetFiles(Data, "wowsimcli-*").Select(f => Regex.Match(Path.GetFileName(f), @"^wowsimcli-(\d+\.\d+\.\d+)" + Regex.Escape(Exe) + "$"))
+                .Where(m => m.Success).Select(m => new Version(m.Groups[1].Value)).OrderBy(v => v).LastOrDefault();
+            return best == null ? null : Tag(best);
+        }
+    }
+    public string SimTitle { get { return ("WoWSims Forever " + SimVersion).TrimEnd(); } }
     public string InstalledExe { get { return Path.Combine(Data, AppName); } } // a folder on macOS
     public bool Configured { get { return Root != null && File.Exists(SettingsFile); } }
-    public bool SimReady { get { return File.Exists(SimExe); } }
+    public bool SimReady { get { return SimVersion != null; } }
     static string Tag(Version v) { return v.ToString(3); }
 
     public void Log(string text) {
@@ -509,13 +519,34 @@ partial class Engine {
 
     // ---------------------------------------------------------------- the sim
 
+    Version refused; // a sim that cannot read our rotations, not downloaded again before the next start
+
+    // Always the newest WoWSims, it follows the game's hotfixes. It has to sim the known raiders first, else the one before stays.
     void GetSim() {
-        if (SimReady) return;
         SimProblem = null;
         try {
-            var zip = Download(SimUrl + SimZip, SimHash, false, p => SimPercent = p);
-            Extract(zip, "wowsimcli", SimExe);
-            Log("WoWSims " + SimVersion + " installed");
+            var release = Latest(new ManagedAddOn { Repo = SimRepo });
+            var have = SimVersion;
+            if (release.Version == refused || have != null && release.Version <= new Version(have)) return;
+            var asset = release.Assets.FirstOrDefault(x => x.Name == SimZip);
+            if (asset == null) throw new InvalidDataException("the release has no " + SimZip);
+            var trial = SimFile("new");
+            Extract(Download(asset.Url, asset.Hash, false, p => SimPercent = p), "wowsimcli", trial);
+            try {
+                string[] lines;
+                lock (results) lines = results.Values.ToArray();
+                foreach (var line in lines) {
+                    var template = Filled(Regex.Match(line, "export = \"([^\"]+)\"").Groups[1].Value.Split(';'));
+                    if (template != null) Sim(template, new int[0], "", trial);
+                }
+            } catch (Exception e) {
+                File.Delete(trial);
+                refused = release.Version;
+                throw new InvalidDataException("WoWSims " + Tag(release.Version) + " does not work with this companion, keeping " + (have ?? "none") + ": " + e.Message);
+            }
+            File.Move(trial, SimFile(Tag(release.Version)));
+            if (have != null) File.Delete(SimFile(have));
+            Log("WoWSims " + Tag(release.Version) + " installed");
         } catch (Exception e) { SimProblem = "Download failed: " + e.Message; throw; }
     }
 
@@ -538,12 +569,12 @@ partial class Engine {
 
     bool sameStone; // both weapons take the same stone, else weightstone in the main hand and sharpening stone in the other
 
-    double Sim(string template, IEnumerable<int> ids, string bonus = "") {
+    double Sim(string template, IEnumerable<int> ids, string bonus = "", string exe = null) {
         var slots = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var id in ids.Where(Items.ContainsKey))
             foreach (var slot in (sameStone && (id == 12404 || id == 12643) ? "mh_imbue oh_imbue" : Items[id][0]).Split(' ')) slots[slot] = slots.ContainsKey(slot) ? slots[slot] + ", " + Items[id][1] : Items[id][1];
         File.WriteAllText(Data + "/run.siml", template.Replace("{{bonus}}", bonus).Replace("{{consumables}}", string.Join("\n", slots.Select(s => "  " + s.Key + " " + s.Value))), Utf8);
-        using (var p = Process.Start(Quiet(SimExe, "sim --infile \"" + Data + "/run.siml\""))) {
+        using (var p = Process.Start(Quiet(exe ?? SimFile(SimVersion), "sim --infile \"" + Data + "/run.siml\""))) {
             var errors = new StringBuilder();
             p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { errors.Append(e.Data); };
             p.BeginErrorReadLine();
@@ -698,7 +729,8 @@ partial class Engine {
                         if (line == null) { skipped.Add(export); continue; }
                         lock (results) results[key] = line;
                         WriteResults();
-                        Tell("Sim ready for " + x[1], "Type /reload in game to use the new values.");
+                        // same gear, newer WoWSims: no need to interrupt anyone
+                        if (known == null || !known.Contains("export = \"" + export + "\"")) Tell("Sim ready for " + x[1], "Type /reload in game to use the new values.");
                     }
                     if (!WantsWeights(x[2])) continue;
                     line = AddWeights(export, line); // after the notice: the consumables do not have to wait for it

@@ -1,4 +1,5 @@
-// Rotation and encounter: WoWSims Forever 1.0.63 (MIT), github.com/wowsims/forever
+// Rotation and encounter: WoWSims Forever (MIT), github.com/wowsims/forever. Changed: Magma Totem and Fire Nova only while the mana
+// lasts, else Searing Totem. The original runs dry after two minutes, deals less damage and makes Intellect and Mp5 look far too good.
 siml 1
 spec enhancement_shaman
 talents "{{talents}}"
@@ -59,6 +60,7 @@ encounter:
   zone_id 16597 // Hyjal Summit
 
 apl:
+  var ${Mana To Spare} = current_mana_percent > remaining_time_percent
   var ${Using MCP} = spell(item.manual_crowd_pummeler).is_known
 
 cooldowns:
@@ -80,7 +82,8 @@ priority:
   cast windfury_totem if totem_remaining_time(air) <= 2s
   cast strength_of_earth_totem if totem_remaining_time(earth) <= 2s
   cast mana_spring_totem if totem_remaining_time(water) <= 2s
-  cast magma_totem if totem_remaining_time(fire) <= 2s
+  cast magma_totem if totem_remaining_time(fire) <= 2s and $mana_to_spare
+  cast searing_totem if totem_remaining_time(fire) <= 2s
   autocast_other_cooldowns
   item_swap(main)
       if $using_mcp
@@ -96,7 +99,7 @@ group "Single Target Rotation":
       if aura(maelstrom_weapon).is_known
       and aura(maelstrom_weapon).num_stacks(include_reaction_time=true) == 5
   cast earth_shock
-  cast fire_nova
+  cast fire_nova if $mana_to_spare
 
 group "AOE Rotation":
   cast chain_lightning

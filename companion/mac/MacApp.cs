@@ -326,7 +326,7 @@ class CompanionWindow : Window {
             Row(a.Name, sub, a.Private ? SignInState() : null, Tick(a.Name, addons[i], on => addons[i] = on));
         }
         Heading("Sim for your real gear");
-        Row("WoWSims Forever " + Engine.SimVersion, "github.com/wowsims/forever, 10 MB, checksum verified", null, Tick("WoWSims Forever", sim, on => sim = on));
+        Row(engine.SimTitle, "github.com/wowsims/forever, 10 MB, checksum verified", null, Tick("WoWSims Forever", sim, on => sim = on));
         Heading("This companion");
         Row("Start with", null, Ticks(
             ("Start with WoW", "WoW", "Opens in the menu bar when WoW Forever starts", start == "--watch", on => { start = on ? "--watch" : ""; Draw(); }),
@@ -362,7 +362,7 @@ class CompanionWindow : Window {
             else Row(a.Name + " " + have, "Installed", Status("Done", Good));
         }
         if (engine.UseSim) {
-            var name = "WoWSims Forever " + Engine.SimVersion;
+            var name = engine.SimTitle;
             if (engine.SimReady) Row(name, "Installed", Status("Done", Good));
             else if (engine.SimPercent >= 0) Row(name, "Downloading", Status(engine.SimPercent + "%", Dim), null, null, engine.SimPercent);
             else if (engine.SimProblem != null) Row(name, engine.SimProblem, Status("Failed", Warn));
@@ -406,7 +406,7 @@ class CompanionWindow : Window {
                 Row(r.Name, spec + (r.Level < 60 ? ", level " + r.Level + " simmed as 60" : "") + (r.At == null ? "" : ", " + Day(r.At.Value)), Status(engine.Simming == r.Name ? "Simming" : r.Dps, Dim));
             }
             if (engine.Simming != null && results.All(r => r.Name != engine.Simming)) Row(engine.Simming, "Takes about a minute", Status("Simming", Dim));
-            else if (!engine.SimReady) Row("WoWSims Forever " + Engine.SimVersion, engine.SimProblem ?? "Downloading", Status(engine.SimPercent < 0 ? "" : engine.SimPercent + "%", Dim), null, null, engine.SimPercent);
+            else if (!engine.SimReady) Row(engine.SimTitle, engine.SimProblem ?? "Downloading", Status(engine.SimPercent < 0 ? "" : engine.SimPercent + "%", Dim), null, null, engine.SimPercent);
             else if (results.Count == 0 && engine.Simming == null) Row("No gear from the game yet", "Log in with your raider, then /reload. It starts by itself", Status("Waiting", Dim));
         }
         var check = Act(engine.Checking ? "Checking" : "Check now", engine.CheckNow);

@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 partial class Engine {
     const string Exe = ".exe", AppName = "ConsumatesCompanion.exe", AssetName = AppName;
-    const string SimZip = "wowsimcli_windows_amd64.zip", SimHash = "24f615553290b3fc6bc6f78f8846067cbc7cc14cc903ebafaedb8d24bb1d144e";
+    const string SimZip = "wowsimcli_windows_amd64.zip";
     const string GhZip = "windows_amd64.zip", GhHash = "c3614688f33174151507c695fecdcf6cb66455106a6c6bcd765d6b1ef71c2135";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string OwnKey = @"Software\ConsumatesCompanion";

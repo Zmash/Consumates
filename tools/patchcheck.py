@@ -1,6 +1,6 @@
 """After a game patch: what changed in WoWSims Forever's data for our lists? Compares two of its versions.
 Usage: python tools/patchcheck.py 1.0.63 1.0.64      (needs gh, logged in)
-Then: adjust Lists.lua, run gen_data.py, and raise $SimVersion and $SimHash in Companion.ps1 (printed at the end)."""
+Then: adjust Lists.lua and run gen_data.py. The companion gets the newest sim by itself."""
 import json, pathlib, re, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DB = "assets/database/db.json"
@@ -24,5 +24,3 @@ for i in sorted(a.keys() & b.keys()):
         print("  changed ", label(b[i]), "<- ON OUR LISTS" if i in ours else "", [k for k in b[i] if a[i].get(k) != b[i][k]])
 lost = ours - b.keys()
 print("On our lists but unknown to the sim:", sorted(lost) or "none")
-sums = gh("release", "download", f"v{new}", "-R", "wowsims/forever", "-p", "checksums.txt", "-O", "-")
-print("SimHash:", next((l.split()[0] for l in sums.splitlines() if "wowsimcli_windows_amd64.zip" in l), "not found"))

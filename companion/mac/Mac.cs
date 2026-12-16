@@ -16,7 +16,6 @@ partial class Engine {
     static readonly bool Arm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
     static readonly string AssetName = Arm ? "ConsumatesCompanion-mac-apple-silicon.zip" : "ConsumatesCompanion-mac-intel.zip";
     static readonly string SimZip = Arm ? "wowsimcli_darwin_arm64.zip" : "wowsimcli_darwin_amd64.zip";
-    static readonly string SimHash = Arm ? "9de7a06e0eeee94e4473b4af5a2a794f711c5798f96d4a6dff48c19af0972795" : "f4881995c465124d001e2614911d13156d06237500d0c3b01b93ae6f13243079";
     static readonly string GhZip = Arm ? "macOS_arm64.zip" : "macOS_amd64.zip";
     static readonly string GhHash = Arm ? "91e143fc21df77ec3130b7e68711f71075dd6aae330296f25fc8819a2f574fbe" : "fdaeb8bc75e2af94ef5beb57723c9d7521e546070479dffa370f98de95f006be";
 

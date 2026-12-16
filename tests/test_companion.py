@@ -149,6 +149,23 @@ try:
     out = run(); assert out.count("Stat weights") == 1 and "Simming" not in out, out
     assert values().count("weights = { dps = 100.0, Strength = 0.5000, Agility = 0.0000") == 1 and values().count("export") == 2, values()
     assert "Stat weights" not in run(), "nothing changed, nothing simmed"
+
+    # a newer sim: only one that can read our rotations, then everything is simmed again
+    SIM = ("wowsimcli_darwin_arm64.zip" if ARM else "wowsimcli_darwin_amd64.zip") if MAC else "wowsimcli_windows_amd64.zip"
+    def simrelease(version, works):
+        fake(root / f"sim{EXE}", """printf '{"raidMetrics":{"dps":{"avg":200'""" if works else "echo unknown field",
+             'class P { static void Main() { System.Console.Write(' + ('"{\\"raidMetrics\\":{\\"dps\\":{\\"avg\\":200"' if works else '"unknown field"') + '); } }')
+        z = io.BytesIO()
+        with zipfile.ZipFile(z, "w") as f: f.write(root / f"sim{EXE}", f"wowsimcli{EXE}")
+        files[SIM] = z.getvalue()
+        releases["wowsims/forever"] = {"tag_name": "v" + version, "assets": [{"name": SIM, "url": f"{API}/repos/wowsims/forever/asset/{SIM}", "digest": "sha256:" + hashlib.sha256(files[SIM]).hexdigest()}]}
+    sims = lambda: [f.name for f in data.glob("wowsimcli-*")]
+    simrelease("1.0.100", False)
+    out = run(); assert "does not work with this companion, keeping 1.0.63" in out and sims() == [f"wowsimcli-1.0.63{EXE}"] and "Simming" not in out, out
+    simrelease("1.0.101", True)
+    out = run(); assert "WoWSims 1.0.101 installed" in out and sims() == [f"wowsimcli-1.0.101{EXE}"] and out.count("Simming") == 2, out
+    assert values().count('version = "1.0.101"') == 2 and "dps = 200.0" in values(), values()
+    out = run(); assert "installed" not in out and "Simming" not in out, out
     # the changelog: an entry for this version, a tick for every setting
     log = (HERE / "companion/Changelog.cs").read_text(encoding="utf-8")
     version = re.search(r"## Version: (\S+)", (HERE / "Consumates/Consumates.toc").read_text(encoding="utf-8"))[1]

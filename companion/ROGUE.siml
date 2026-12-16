@@ -1,4 +1,4 @@
-// Rotation and encounter: WoWSims Forever 1.0.63 (MIT), github.com/wowsims/forever
+// Rotation and encounter: WoWSims Forever (MIT), github.com/wowsims/forever
 siml 1
 spec rogue
 talents "{{talents}}"
