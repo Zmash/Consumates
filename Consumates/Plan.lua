@@ -1,6 +1,8 @@
 -- The shopping list itself: pure functions, no game calls, so tests can run them.
 local _, ns = ...
 
+for id, recipe in pairs(ns.Camp) do ns.Recipes[id] = recipe end -- made like the rest, but without a profession to learn here
+
 local CLOSE, CLOSE_SHARE = 3, 0.005 -- DPS, or share of the simmed total: flasks this close count as equal
 
 -- Damage: most DPS. Safe: most health first. Among flasks that are about as good, the cheapest one.
@@ -26,7 +28,7 @@ function ns.PickFlask(spec, raid, focus, price, sim, total)
 	return best and best.id
 end
 
--- opts: spec, raid, profile ("Normal"/"Cheap"), focus ("Damage"/"Safe"), hours, off = { [key] = bool }, price, sim, total, stones
+-- opts: spec, raid, profile ("Normal"/"Cheap"), focus ("Damage"/"Safe"), hours, off = { [key] = bool }, price, sim, total, stones, camp = { ids }
 -- returns { { id, need, key, on } }; key is the item id, or "flask"
 function ns.BuildList(opts)
 	local rows, off = {}, opts.off or {}
@@ -51,6 +53,7 @@ function ns.BuildList(opts)
 	addAll(ns.Lists[opts.spec])
 	if opts.focus == "Safe" then addAll(ns.Safe) end
 	addAll(ns.ByRaid[opts.raid.key])
+	for _, id in ipairs(opts.camp or {}) do add(id, 1, id) end
 	return rows
 end
 
@@ -167,7 +170,8 @@ function ns.MakePlan(input)
 			local miss = fromStock(row.id, want, target)
 			miss = miss - math.min(miss, input.sent and input.sent[row.id] or 0)
 			if miss > 0 then
-				missing[#missing + 1] = { id = row.id, n = miss }
+				local camp = ns.Camp[row.id]
+				if not camp then missing[#missing + 1] = { id = row.id, n = miss } end -- mates have nothing to do with it
 				local ah, craft = price(row.id), ns.CraftCost(row.id, price)
 				local own, friend
 				for name, c in pairs(input.crafters or {}) do
@@ -176,7 +180,7 @@ function ns.MakePlan(input)
 						elseif not friend or name < friend then friend = name end
 					end
 				end
-				if own and craft and (not ah or craft < ah) then
+				if own and (camp or craft and (not ah or craft < ah)) then
 					crafts[#crafts + 1] = { id = row.id, n = miss, by = own }
 				elseif friend and craft and ah and craft < ah then
 					orders[friend] = orders[friend] or { to = friend, saves = 0, buy = 0, mats = 0, items = {} }
@@ -205,7 +209,7 @@ function ns.MakePlan(input)
 	end
 	local byCrafter = {}
 	for _, c in ipairs(crafts) do
-		push("Craft", c.by ~= viewer and c.by or nil, { id = c.id, n = c.n })
+		push(ns.Camp[c.id] and "Campfire" or "Craft", c.by ~= viewer and c.by or nil, { id = c.id, n = c.n })
 		byCrafter[c.by] = byCrafter[c.by] or {}
 		table.insert(byCrafter[c.by], c)
 	end

@@ -426,6 +426,15 @@ for _, f in ipairs(allframes()) do if f.run and f.item == 13452 and f.shown ~= f
 assert C.eval("recipeShown and recipeShown[1]") == C.eval("ns.Recipes[13452].spell") and C.eval("recipeShown[2]") == 2485 and C.eval("crafted") is None, "shown, not crafted"
 C.execute("Fire('TRADE_SKILL_CLOSE') Fire('BANKFRAME_OPENED') Run(1)"); assert C.eval("ns.Place()") == "Bank"
 C.execute("ProfessionsFrame = CreateFrame('Frame')"); assert C.eval("ns.Place()") == "Craft" and C.eval("ns.AtBank()"), "a bank that never said it closed"
+# campfire: learned by itself, a group of its own, a click opens its recipe, mates do not hear of it
+F = client(RAIDER)
+F.execute("ME.spells = { [1229745] = true } Fire('TRADE_SKILL_SHOW') Fire('TRADE_SKILL_LIST_UPDATE') ns.ReadRecipes() ns.Toggle('Shopping') Run(1)")
+assert F.eval("ns.Char().recipes[279967]") is True and F.eval("ns.ForRaid(279967)") and not F.eval("ns.ForRaid(279956)")
+assert F.eval("(function() for _, g in ipairs(ns.Plan().groups) do if g.kind == 'Campfire' then return #g.rows, g.rows[1].id end end end)()") == (1, 279967)
+F.execute("for _, f in ipairs(allframes()) do if f.run and f.item == 279967 and f.shown ~= false and f.left and f.tip == 'Click to open the recipe' then f.run() break end end")
+assert F.eval("recipeShown[1]") == 1229745
+assert F.eval("ns.KnownMessage('K')").endswith(":") and F.eval("ns.Base36(279967)") not in F.eval("ns.NeedMessage()")
+F.execute("ns.DB().set.learn = true ns.Toggle('Recipes') Run(1) ns.Plan()")
 # a group of its own in Baganator's bags
 G = client(RAIDER)
 G.execute("Baganator = { API = { RegisterItemSetSource = function(label, id, info, names) set, sets = info, names end } } ns.Start()")

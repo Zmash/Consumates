@@ -44,7 +44,7 @@ end
 -- K:version:name:recipes tells, Q: the same and asks the others to tell too
 function ns.KnownMessage(kind)
 	local ids = {}
-	for id in pairs(ns.Char().recipes) do ids[#ids + 1] = id end
+	for id in pairs(ns.Char().recipes) do if not ns.Camp[id] then ids[#ids + 1] = id end end
 	table.sort(ids)
 	for i, id in ipairs(ids) do ids[i] = ns.Base36(id) end
 	return ("%s:%s:%s:%s"):format(kind, version(), ns.Me(), table.concat(ids, ","))

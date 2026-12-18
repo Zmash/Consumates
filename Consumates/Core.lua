@@ -266,7 +266,7 @@ function ns.Crafters()
 		for id in pairs(c.recipes) do items[id] = true end
 		if db.set.learn then
 			for id, recipe in pairs(ns.Recipes) do
-				if (c.skills and c.skills[recipe.prof] or 0) >= recipe.skill then items[id] = true end
+				if recipe.prof and (c.skills and c.skills[recipe.prof] or 0) >= recipe.skill then items[id] = true end
 			end
 		end
 		crafters[name] = { own = true, items = items }
@@ -280,7 +280,7 @@ function ns.Plan()
 	local c, raid, sim = db.chars[target], ns.Raid(), ns.SimFor(target)
 	local focus = c.focus[raid.key] or "Damage"
 	local rows = ns.BuildList({ spec = c.spec, raid = raid, profile = c.profile, focus = focus, hours = c.hours,
-		off = c.off[c.profile], price = ns.Price, sim = sim and sim.dps, total = sim and sim.Normal, stones = c.stones })
+		off = c.off[c.profile], price = ns.Price, sim = sim and sim.dps, total = sim and sim.Normal, stones = c.stones, camp = ns.CampFor(c.recipes) })
 	local groups, orders, stats = ns.MakePlan({ rows = rows, target = target, viewer = me, chars = db.chars, crafters = ns.Crafters(),
 		price = ns.Price, minSaving = db.set.minSaving, reserved = ns.Reserved(), sent = ns.SentItems(target) })
 	return { target = target, char = c, raid = raid, focus = focus, rows = rows, groups = groups, orders = orders, stats = stats, sim = sim }
@@ -297,7 +297,7 @@ end
 function ns.ForRaid(id)
 	if not ns.IsRaider(db.chars[me]) then return false end
 	for item, twin in pairs(ns.Twins) do if twin == id then id = item end end
-	if inList(db.chars[me].spec, id) then return true end
+	if inList(db.chars[me].spec, id) or ns.Camp[id] and db.chars[me].recipes[id] then return true end
 	for _, f in ipairs(ns.Flasks) do if f[1] == id and f.health >= 1200 then return true end end
 	for _, e in ipairs(ns.Safe) do if e[1] == id then return true end end
 	for _, list in pairs(ns.ByRaid) do for _, e in ipairs(list) do if e[1] == id then return true end end end

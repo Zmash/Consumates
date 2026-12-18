@@ -52,6 +52,16 @@ g, o, s = ns.MakePlan({ rows=runes, target="Main", viewer="Main", chars=chars, c
 assert E("#g") == 1 and dict(E("rows(g,'Auction House')")) == {20520: 2} and E("s.missing[1].n") == 2 and E("ns.Have(chars.Main, 20520)") == 8
 L.execute('''chars.Main.bank[12662] = 4; g, o, s = ns.MakePlan({ rows=runes, target="Main", viewer="Main", chars=chars, crafters={}, price=price })''')
 assert E("#g") == 1 and dict(E("rows(g,'Bank')")) == {12662: 2} and E("s.stocked") == 1
+# the campfire: one of each thing the raider can make, always made and never bought, whatever the hours
+camp = lambda known: list(E("ns.CampFor({%s})" % ",".join("[%d]=true" % i for i in known)).values())
+assert camp([279981, 279961, 279967, 13452]) == [279961, 279967] and camp([279981]) == [279981] and camp([]) == []
+L.execute('''P[279967] = 1 fire = ns.BuildList({ spec="ROGUE", raid=ns.Raids[1], profile="Cheap", focus="Damage", hours=8, price=price, camp={279967,279956} })
+fire = { fire[#fire-1], fire[#fire] }
+chars = { Main = { bags={[279956]=1}, bank={}, mail={} } }
+g, o, s = ns.MakePlan({ rows=fire, target="Main", viewer="Main", chars=chars, crafters={ Main={ own=true, items={[279967]=true,[279956]=true} } }, price=price })''')
+assert dict(E("rows(g,'Campfire')")) == {279967: 1} and dict(E("rows(g,'Craft')")) == {}
+assert dict(E("rows(g,'Auction House')")) == {6291: 1} and dict(E("rows(g,'Vendor')")) == {3371: 1}
+assert E("#s.missing") == 0 and (E("s.stocked"), E("s.total")) == (1, 2), "no request to mates"
 # crafting on an own character, seen from the bank character: buy the mats, mail them over
 L.execute('''chars = { Main = { bags={[13465]=2}, bank={}, mail={} }, Alt = { bags={[13466]=5}, bank={}, mail={} } }
 two = { { id=13452, need=3, key=13452, on=true } }

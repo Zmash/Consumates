@@ -335,14 +335,15 @@ local function craft(id, n)
 	C_TradeSkillUI.CraftRecipe(recipe.spell, math.ceil(fit / recipe.makes))
 end
 
-local GROUP_PLACE = { Mailbox = "Mailbox", Mail = "Mailbox", Order = "Mailbox", Bank = "Bank", ["Auction House"] = "Auction House", Vendor = "Vendor", Craft = "Craft" }
-local GROUP_ORDER = { "Mailbox", "Bank", "Char", "Mail", "Order", "Auction House", "Vendor", "Craft" }
+local GROUP_PLACE = { Mailbox = "Mailbox", Mail = "Mailbox", Order = "Mailbox", Bank = "Bank", ["Auction House"] = "Auction House", Vendor = "Vendor", Craft = "Craft", Campfire = "Craft" }
+local GROUP_ORDER = { "Mailbox", "Bank", "Char", "Mail", "Order", "Auction House", "Vendor", "Craft", "Campfire" }
 
 local function groupTitle(g)
 	if g.kind == "Char" then return "On " .. g.name end
 	if g.kind == "Mail" then return "Send to " .. g.name end
 	if g.kind == "Order" then return "Order from " .. g.name end
 	if g.kind == "Craft" then return g.name and "Craft on " .. g.name or "Craft" end
+	if g.kind == "Campfire" then return "For the campfire" .. (g.name and ", craft on " .. g.name or "") end
 	if g.kind == "Mailbox" then return "In your mailbox" end
 	return g.kind
 end
@@ -399,14 +400,14 @@ function pages.Shopping(plan)
 
 	local place, action, run = ns.Place(), nil, nil
 	local function show(g)
-		local here = GROUP_PLACE[g.kind] == place and place ~= nil and not (g.kind == "Craft" and g.name)
+		local here = GROUP_PLACE[g.kind] == place and place ~= nil and not (GROUP_PLACE[g.kind] == "Craft" and g.name)
 		heading(groupTitle(g) .. (here and ", you are here" or ""), here)
 		if here and not action then action, run = mainAction(g, plan) end
 		for _, r in ipairs(g.rows) do
 			local right = r.unknown and "no price" or r.cost and r.cost > 0 and ns.Money(r.cost) or ""
 			if r.saves then right = "|cff5fd48asaves " .. ns.Money(r.saves) .. "|r" end
 			local click
-			if place ~= "Auction House" and g.kind == "Craft" and not g.name then click = function() openRecipe(r.id) end end
+			if place ~= "Auction House" and GROUP_PLACE[g.kind] == "Craft" and not g.name then click = function() openRecipe(r.id) end end
 			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or "", right, click,
 				click and "Click to open the recipe" or nil)
 		end
