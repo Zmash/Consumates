@@ -2,7 +2,7 @@
 ## Title: Consumates
 ## Notes: Raid consumables: what you need, what you have, and the cheapest way to the rest. Shared with your mates.
 ## Author: Zmash
-## Version: 0.4.1
+## Version: 0.4.2
 ## Dependencies: EllesmereUI
 ## OptionalDeps: Auctionator, Midas, EllesmereUIAuraBuffReminders, Consumates_Sim
 ## SavedVariables: ConsumatesDB

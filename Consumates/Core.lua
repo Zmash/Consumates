@@ -329,6 +329,7 @@ end
 -------------------------------------------------------------------------------
 local places = {}
 function ns.Place()
+	if AuctionHouseFrame and AuctionHouseFrame:IsShown() then return "Auction House" end
 	for _, p in ipairs({ "Mailbox", "Bank", "Auction House", "Vendor", "Craft" }) do if places[p] then return p end end
 end
 
@@ -409,6 +410,9 @@ for event, p in pairs({
 	MERCHANT_SHOW = { "Vendor", true }, MERCHANT_CLOSED = { "Vendor" }, TRADE_SKILL_SHOW = { "Craft", true }, TRADE_SKILL_CLOSE = { "Craft" },
 }) do
 	ns.On(event, function()
+		if p[2] and p[1] ~= "Craft" then -- one NPC at a time: a close that never came must not hide the new place
+			for other in pairs(places) do if other ~= "Craft" then places[other] = nil end end
+		end
 		places[p[1]] = p[2]
 		if p[1] == "Bank" then
 			bankOpen = p[2] or false

@@ -140,6 +140,16 @@ local function heading(label, here, unit)
 	if here then b.left:SetTextColor(accent()) else b.left:SetTextColor(unpack(DIM)) end
 end
 
+local function searchAll(rows)
+	local api = Auctionator and Auctionator.API and Auctionator.API.v1
+	if not api then return ns.Print("Searching needs Auctionator.") end
+	local names = {}
+	for _, r in ipairs(rows) do names[#names + 1] = ns.Name(r.id) end
+	local ok, err = pcall(api.MultiSearchExact, ADDON, names)
+	if not ok then ns.Print("Auctionator: " .. tostring(err)) end
+end
+
+-- At the auction house every item can be searched with a click, unless the click does something else
 local function itemLine(id, label, mid, right, run, tip)
 	local b = line()
 	b.icon:SetTexture(C_Item.GetItemIconByID(id))
@@ -149,6 +159,10 @@ local function itemLine(id, label, mid, right, run, tip)
 	b.left:SetText(label)
 	b.mid:SetText(mid or "")
 	b.right:SetText(right or "")
+	if not run and ns.Place() == "Auction House" then
+		run = function() searchAll({ { id = id } }) end
+		tip = (tip and tip .. "\n" or "") .. "Click to search"
+	end
 	b.item, b.tip, b.run, b.hover = id, tip, run, true
 	return b
 end
@@ -212,15 +226,6 @@ end
 -------------------------------------------------------------------------------
 -- What the one button does at each place
 -------------------------------------------------------------------------------
-local function searchAll(rows)
-	local api = Auctionator and Auctionator.API and Auctionator.API.v1
-	if not api then return ns.Print("Searching needs Auctionator.") end
-	local names = {}
-	for _, r in ipairs(rows) do names[#names + 1] = ns.Name(r.id) end
-	local ok, err = pcall(api.MultiSearchExact, ADDON, names)
-	if not ok then ns.Print("Auctionator: " .. tostring(err)) end
-end
-
 local function bankBags()
 	local bags = {}
 	for key, id in pairs(Enum.BagIndex) do
@@ -350,10 +355,9 @@ function pages.Shopping(plan)
 			local right = r.unknown and "no price" or r.cost and r.cost > 0 and ns.Money(r.cost) or ""
 			if r.saves then right = "|cff5fd48asaves " .. ns.Money(r.saves) .. "|r" end
 			local click
-			if place == "Auction House" then click = function() searchAll({ r }) end
-			elseif place == "Craft" and g.kind == "Craft" and not g.name then click = function() craft(r.id, r.n) end end
+			if place == "Craft" and g.kind == "Craft" and not g.name then click = function() craft(r.id, r.n) end end
 			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or "", right, click,
-				click and (place == "Craft" and "Click to craft" or "Click to search") or nil)
+				click and "Click to craft" or nil)
 		end
 	end
 	for pass = 1, 2 do
@@ -451,9 +455,12 @@ function pages.Recipes(plan)
 		local scroll = r.scroll and ns.Price(r.scroll)
 		local source = r.favor and r.favor .. " Favor" or r.price and ns.Money(r.price) or scroll and "AH " .. ns.Money(scroll) or "not on AH"
 		if r.scroll and scroll and not r.favor and not r.price then scrolls[#scrolls + 1] = { id = r.scroll } end
+		local find = r.scroll and not r.favor and ns.Place() == "Auction House" and function() searchAll({ { id = r.scroll } }) end or nil
+		if find then ns.Name(r.scroll) end -- loads the name, the search goes by it
 		local skillShort = (skills[r.prof] or 0) < r.skill
-		itemLine(m.id, ns.Name(m.id), skillShort and "|cffffc46b" .. r.prof .. " " .. r.skill .. "|r" or "", source, nil,
-			m.saves > 0 and "Saves " .. ns.Money(m.saves) .. " per raid on the current list" or "No saving on the current list")
+		itemLine(m.id, ns.Name(m.id), skillShort and "|cffffc46b" .. r.prof .. " " .. r.skill .. "|r" or "", source, find,
+			(m.saves > 0 and "Saves " .. ns.Money(m.saves) .. " per raid on the current list" or "No saving on the current list")
+			.. (find and "\nClick to search the recipe" or ""))
 	end
 	if #missing == 0 then heading("You know every recipe on the list.") end
 	footer("", ns.Place() == "Auction House" and #scrolls > 0 and "Search recipes" or nil, function() searchAll(scrolls) end)

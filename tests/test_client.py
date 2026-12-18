@@ -218,7 +218,16 @@ X("ZONE = 'Area 1637' Fire('ZONE_CHANGED_NEW_AREA') Run(1)")
 # auction house, vendor
 X("ns.Toggle('Shopping') Fire('AUCTION_HOUSE_SHOW') Run(1) ConsumatesWindow.foot.main.run()")
 assert E("#searched") >= 8
-X("Fire('AUCTION_HOUSE_CLOSED')")
+# every item line searches its item, Recipes the recipe; a mailbox that never said it closed does not get in the way
+CLICK = "for _, f in ipairs(allframes()) do if f.run and f.item == %d and f.shown ~= false then f.run() break end end"
+X("Fire('MAIL_SHOW') Fire('AUCTION_HOUSE_SHOW') Run(1) ns.Toggle('Shopping') searched = nil for _, f in ipairs(allframes()) do if f.run and f.left and f.item and f.shown ~= false then first = f f.run() break end end")
+assert E("#searched") == 1 and E("searched[1] == ns.Name(first.item)") and "Click to search" in E("first.tip")
+X("ns.Char().skills = { Alchemy = 300 } keep = ns.Char().recipes ns.Char().recipes = {} ns.Toggle('Recipes') searched = nil " + CLICK % 13452)
+assert E("searched[1] == ns.Name(13491)"), "the recipe, not the elixir"
+X("ns.Char().recipes = keep Fire('AUCTION_HOUSE_CLOSED') Run(1) AuctionHouseFrame = { IsShown = function() return true end }")
+assert E("ns.Place()") == "Auction House"
+X("AuctionHouseFrame = nil"); assert E("ns.Place()") is None
+X("ns.Toggle('Shopping')")
 # early deaths
 X("RAID = 'Hyjal Summit' for i = 1, 5 do Fire('ENCOUNTER_START') if i > 2 then Fire('PLAYER_DEAD') end Fire('ENCOUNTER_END') end Run(1)")
 assert E("ns.SuggestSafe(ns.Char(), 'hyjal')")[0] is True

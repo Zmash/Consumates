@@ -5,6 +5,7 @@ class Change {
     public Change(string version, string title, string text, string key = null) { Version = version; Title = title; Text = text; Key = key; }
 
     public static readonly Change[] Log = {
+        new Change("0.4.2", "Click to search", "At the auction house a click on any item in the list, under Recipes or Sim searches it. Some clicks did nothing before."),
         new Change("0.4.1", "Always the newest WoWSims", "The sim updates itself like the add-ons and your values are measured again. If a new one does not work, the old one stays."),
         new Change("0.4.1", "Enhancement saves its mana", "Magma Totem and Fire Nova only while the mana lasts, else Searing Totem. More DPS, and Intellect and Mp5 are no longer overrated."),
         new Change("0.4.0", "Also for Mac", "The companion runs on macOS too, with its icon in the menu bar."),
