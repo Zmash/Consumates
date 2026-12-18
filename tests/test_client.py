@@ -77,7 +77,7 @@ C_Container = {
 	GetContainerNumFreeSlots = function() return 5, 0 end,
 	GetContainerItemInfo = function(b, s) local i = bags[b][s] return i and { itemID = i[1], stackCount = i[2], isLocked = i.locked } or nil end,
 	SplitContainerItem = function(b, s, n) cursor = { bags[b][s][1], n } bags[b][s][2] = bags[b][s][2] - n end,
-	PickupContainerItem = function(b, s) if cursor then bags[b][s], cursor = cursor, nil end end,
+	PickupContainerItem = function(b, s) if cursor then bags[b][s], cursor = cursor, nil else cursor, bags[b][s] = bags[b][s], nil end end,
 	UseContainerItem = function(b, s)
 		local i = bags[b][s]
 		if SendMailFrame.shown then mail[#mail + 1] = i i.locked = true
@@ -115,7 +115,8 @@ C_SpecializationInfo = { GetSpecialization = function() end, GetActiveSpecGroup 
 GetProfessions = function() return nil, ME.alchemy and 1 end
 GetProfessionInfo = function() return "Alchemie", 1, ME.alchemy, 300, 0, 0, 171 end
 C_SpellBook = { IsSpellKnown = function(id) return ME.spells and ME.spells[id] or false end }
-C_TradeSkillUI = { GetRecipeInfo = function() end, CraftRecipe = function(id, n) crafted = { id, n } end }
+C_TradeSkillUI = { GetRecipeInfo = function() end, CraftRecipe = function(id, n) crafted = { id, n } end, OpenRecipe = function(id) recipeShown = { id, skillLine } end,
+	GetProfessionChildSkillLineID = function() return skillLine or 0 end, SetProfessionChildSkillLineID = function(n) skillLine = n end, GetProfessionInfoByRecipeID = function() return { parentProfessionID = 171, professionID = 2485 } end }
 GetInventoryItemLink = function(_, i) if i == 16 then return "|Hitem:647:8487::::::55:1489:::3:1:12723:1:28:5251|h[x]|h" elseif i == 1 then return "|cnIQ2:|Hitem:10187::::::::55:1489:::1:12724|h" end end
 C_AddOns = { GetAddOnMetadata = function() return VERSION or "0.1.0" end, LoadAddOn = function(n) assert(n == "Consumates_SimLive") loaded = (loaded or 0) + 1 if LIVE then ConsumatesSim = LIVE end end }
 -- places
@@ -268,8 +269,14 @@ B.execute("bags[0][1] = { 13452, 20 } bags[6][1] = { 9206, 9 } Fire('BAG_UPDATE_
 assert B.eval("ns.Target()") == "Rook Marsh" and B.eval("ConsumatesWindow.buyer.label.text") == "Rook Marsh, Combat"
 kinds = lambda C: {(C.eval(f"ns.Plan().groups[{i}].kind"), C.eval(f"ns.Plan().groups[{i}].name")) for i in range(1, C.eval("#ns.Plan().groups") + 1)}
 assert ("Mail", "Rook Marsh") in kinds(B) and ("Bank", None) in kinds(B), kinds(B)
-B.execute("Fire('BANKFRAME_OPENED') Run(1) ConsumatesWindow.foot.main.run()")
-assert B.eval("bags[6][1]") is None, "taken out of the bank"
+B.execute("SLOTS, KEEP = 1, SLOTS for b = 1, 4 do bags[b][1] = { 99, 1 } end Fire('BANKFRAME_OPENED') Run(1)")
+assert B.eval("bags[6][1][2]") == 9, "no room: it stays in the bank"
+B.execute("for b = 1, 4 do bags[b] = {} end SLOTS = KEEP ns.DB().set.bank = false Fire('BANKFRAME_OPENED') Run(1)")
+assert B.eval("bags[6][1][2]") == 9, "switched off"
+B.execute("ConsumatesWindow.foot.main.run()")
+assert B.eval("bags[6][1]") is None and B.eval("C_Item.GetItemCount(9206)") == 9, "taken out of the bank"
+B.execute("Fire('BANKFRAME_CLOSED') bags[6][1] = { 9206, 9 } for b = 0, 4 do for s = 1, SLOTS do if bags[b][s] and bags[b][s][1] == 9206 then bags[b][s] = nil end end end ns.DB().set.bank = true Fire('BANKFRAME_OPENED') Run(1)")
+assert B.eval("bags[6][1]") is None and B.eval("C_Item.GetItemCount(9206)") == 9, "by itself, as the bank opens"
 B.execute("Fire('BANKFRAME_CLOSED') Fire('BAG_UPDATE_DELAYED') SendMailFrame.shown = true Fire('MAIL_SHOW') Run(1) ConsumatesWindow.foot.main.run() Run(5) m = ClickSend() Run(1)")
 got = {B.eval(f"m.items[{i}][1]"): B.eval(f"m.items[{i}][2]") for i in range(1, B.eval("#m.items") + 1)}
 assert B.eval("m.to") == "Rook Marsh" and got == {13452: 5, 9206: 4} and B.eval("m.body") is None, got
@@ -398,6 +405,16 @@ def weapons(main, off):
     return K.eval("(function() local n = {} for _, r in ipairs(ns.Plan().rows) do n[r.id] = r.need end return n[12404], n[12643] end)()")
 assert (weapons(15, 7), weapons(4, 7), weapons(4, 13)) == ((16, None), (8, 8), (None, 16))
 assert ",12643:16:16" in K.eval("ns.Char().sim") and "12404" not in K.eval("ns.Char().sim")
+# with the profession window open a click on something to craft shows its recipe
+C = client(SMITH)
+C.execute("""ns.Char().recipes[13452] = true PRICES[13452] = 9000000 Fire('TRADE_SKILL_SHOW') ns.Toggle('Shopping') Run(1)
+for _, f in ipairs(allframes()) do if f.run and f.item == 13452 and f.shown ~= false and f.left and f.tip == 'Click to open the recipe' then f.run() break end end""")
+assert C.eval("recipeShown and recipeShown[1]") == C.eval("ns.Recipes[13452].spell") and C.eval("recipeShown[2]") == 2485 and C.eval("crafted") is None, "shown, not crafted"
+# a group of its own in Baganator's bags
+G = client(RAIDER)
+G.execute("Baganator = { API = { RegisterItemSetSource = function(label, id, info, names) set, sets = info, names end } } ns.Start()")
+assert G.eval("sets()[1]") == "Raid Consumables" and G.eval("set(nil, nil, 'item:13452')[1].name") == "Raid Consumables"
+assert G.eval("set(nil, nil, 'item:8831')") is None and G.eval("set(nil, nil, 'item:3824')") is None and G.eval("set(nil, nil, nil)") is None, "no herbs, nothing of other specs"
 # a vendor with recipes: only missing ones, what this character needs first, each with its own button
 V = client('{ "Rook", "Marsh", class = "SHAMAN", level = 60, spec = 2 }')
 V.execute("""STOCK = { 250381, 250369, 250377, 13501, 13519, 250371 } LOCKED, FAVOR, orders = {}, 500, {}

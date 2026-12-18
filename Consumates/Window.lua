@@ -14,6 +14,7 @@ local SETTINGS = {
 	{ "share", "Mates can shop for you", "Others see what you are missing" },
 	{ "learn", "Plan with recipes I could learn", "Otherwise only recipes you know" },
 	{ "reminder", "EllesmereUI reminders", "This list's buffs, in raids only" },
+	{ "bank", "Take from the bank", "What your list needs, as soon as you open it" },
 	{ "house", "Open with the auction house", "And close with it" },
 	{ "minimap", "Minimap icon", "Click: list, right-click: settings" },
 }
@@ -249,16 +250,41 @@ local function takeFromBank(rows)
 	if InCombatLockdown() then return ns.Print("Not in combat.") end
 	local want = {}
 	for _, r in ipairs(rows) do want[r.id] = (want[r.id] or 0) + r.n end
+	local free = {}
+	for bag = 0, NUM_BAG_SLOTS or 4 do
+		local _, family = C_Container.GetContainerNumFreeSlots(bag)
+		for slot = 1, (family or 0) == 0 and C_Container.GetContainerNumSlots(bag) or 0 do
+			if not C_Container.GetContainerItemInfo(bag, slot) then free[#free + 1] = { bag, slot } end
+		end
+	end
+	local took, used, full = {}, 0, false
+	ClearCursor()
 	for _, bag in ipairs(bankBags()) do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			if info and not info.isLocked and (want[info.itemID] or 0) > 0 then
+				local to = free[used + 1]
+				if not to then full = true break end
+				used = used + 1
 				want[info.itemID] = want[info.itemID] - info.stackCount -- whole stacks, the rest simply comes along
-				C_Container.UseContainerItem(bag, slot)
+				C_Container.PickupContainerItem(bag, slot)
+				C_Container.PickupContainerItem(to[1], to[2])
+				ClearCursor()
+				took[#took + 1] = info.stackCount .. " " .. ns.Name(info.itemID)
 			end
 		end
 	end
+	if #took > 0 then ns.Print("Out of the bank: " .. table.concat(took, ", ")) end
+	if full then ns.Print("Your bags are full, some of it is still in the bank.") end
 end
+
+ns.On("BANKFRAME_OPENED", function()
+	C_Timer.After(0.5, function() -- the stock of the bank is read first
+		if not ns.DB().set.bank or ns.Place() ~= "Bank" or InCombatLockdown() then return end
+		local plan = ns.Plan()
+		for _, g in ipairs(plan and plan.groups or {}) do if g.kind == "Bank" then takeFromBank(g.rows) end end
+	end)
+end)
 
 -- A call without an amount buys one lot, whatever the lot size is
 local function buyFromVendor(rows)
@@ -284,6 +310,19 @@ local function craftable(id, n)
 	for _, m in ipairs(ns.Recipes[id].mats) do bags[m[1]] = C_Item.GetItemCount(m[1]) end
 	local fit = ns.FitOrder({ { id = id, n = n } }, bags)
 	return fit[1] and fit[1].n
+end
+
+-- Shows the recipe in the profession window. Forever holds the request back while no skill line is chosen, so that first.
+local function openRecipe(id)
+	if InCombatLockdown() then return ns.Print("Not in combat.") end
+	local api, spell = C_TradeSkillUI, ns.Recipes[id].spell
+	if api.GetProfessionChildSkillLineID and api.SetProfessionChildSkillLineID and api.GetProfessionInfoByRecipeID
+		and api.GetProfessionChildSkillLineID() == 0 then
+		local own = api.GetProfessionInfoByRecipeID(spell)
+		local line = own and own.parentProfessionID and own.professionID
+		if line and line ~= 0 then api.SetProfessionChildSkillLineID(line) end
+	end
+	api.OpenRecipe(spell)
 end
 
 local function craft(id, n)
@@ -366,9 +405,9 @@ function pages.Shopping(plan)
 			local right = r.unknown and "no price" or r.cost and r.cost > 0 and ns.Money(r.cost) or ""
 			if r.saves then right = "|cff5fd48asaves " .. ns.Money(r.saves) .. "|r" end
 			local click
-			if place == "Craft" and g.kind == "Craft" and not g.name then click = function() craft(r.id, r.n) end end
+			if place == "Craft" and g.kind == "Craft" and not g.name then click = function() openRecipe(r.id) end end
 			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or "", right, click,
-				click and "Click to craft" or nil)
+				click and "Click to open the recipe" or nil)
 		end
 	end
 	for pass = 1, 2 do
@@ -1259,6 +1298,14 @@ end
 -------------------------------------------------------------------------------
 function ns.Start()
 	ns.CleanOrders()
+	-- Baganator gives each item set a group of its own in the bags
+	if Baganator and Baganator.API and Baganator.API.RegisterItemSetSource then
+		local name = "Raid Consumables"
+		pcall(Baganator.API.RegisterItemSetSource, ADDON, "consumates", function(_, _, link)
+			local id = link and C_Item.GetItemInfoInstant(link)
+			return id and ns.ForRaid(id) and { { name = name, iconTexture = ICON } } or nil
+		end, function() return ns.IsRaider(ns.Char()) and { name } or {} end)
+	end
 	launcher = LibStub("LibDataBroker-1.1"):NewDataObject(ADDON, { type = "data source", text = ADDON, icon = ICON,
 		OnClick = function(_, mouse) if mouse == "RightButton" then ns.Toggle("Options") else ns.Toggle() end end,
 		OnTooltipShow = function(tip)

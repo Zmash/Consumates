@@ -5,6 +5,9 @@ class Change {
     public Change(string version, string title, string text, string key = null) { Version = version; Title = title; Text = text; Key = key; }
 
     public static readonly Change[] Log = {
+        new Change("0.4.4", "Takes from the bank", "Open your bank and what your list needs moves to your bags. Can be switched off in the add-on's settings."),
+        new Change("0.4.4", "Raid Consumables in your bags", "With Baganator, what you use in raids gets a group of its own next to your equipment sets."),
+        new Change("0.4.4", "Opens the recipe", "With your profession window open, a click on something to craft shows its recipe there, ready for Create All."),
         new Change("0.4.4", "Opens at the auction house", "An icon on the auction house opens your list, or let it open by itself in the add-on's settings. It keeps a place of its own there."),
         new Change("0.4.3", "Missing recipes at the vendor", "Open a vendor who sells a recipe you lack and a small bar shows who it is for, what it brings and what crafting saves. One button each, nothing is bought by itself."),
         new Change("0.4.3", "What it brings your mates", "Your sim values go to your mates and theirs to you, so recipes show the DPS for them too. Both need 0.4.3."),

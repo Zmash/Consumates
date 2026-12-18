@@ -7,7 +7,7 @@ local CITIES = { 1637, 1638, 1497, 1519, 1537, 1657 } -- area ids: Orgrimmar, Th
 local EARLY_DEATH_PULLS, EARLY_DEATH_SHARE = 5, 0.5
 
 ns.ADDON = ADDON
-ns.DEFAULTS = { city = true, learn = false, order = true, share = true, minSaving = 5000, reminder = false, house = false }
+ns.DEFAULTS = { city = true, learn = false, order = true, share = true, minSaving = 5000, reminder = false, house = false, bank = true }
 
 function ns.Print(text) print("|cfff0a984" .. ADDON .. "|r " .. text) end
 function ns.Secret(v) return issecretvalue and issecretvalue(v) or false end
@@ -289,15 +289,27 @@ end
 -- Shopping for a mate: what their add-on said is missing, bought, crafted and mailed by this character.
 -- What this character needs itself stays out of it.
 local MAILED_DAYS = 3
+-- Whether this character uses it in a raid, at any budget
+local function inList(spec, id)
+	for _, e in ipairs(ns.Lists[spec] or {}) do if e[1] == id then return true end end
+	for _, f in ipairs(ns.Flasks) do if f[1] == id then return (f.dps[spec] or 0) > 0 end end
+end
+function ns.ForRaid(id)
+	if not ns.IsRaider(db.chars[me]) then return false end
+	for item, twin in pairs(ns.Twins) do if twin == id then id = item end end
+	if inList(db.chars[me].spec, id) then return true end
+	for _, f in ipairs(ns.Flasks) do if f[1] == id and f.health >= 1200 then return true end end
+	for _, e in ipairs(ns.Safe) do if e[1] == id then return true end end
+	for _, list in pairs(ns.ByRaid) do for _, e in ipairs(list) do if e[1] == id then return true end end end
+	return false
+end
+
 -- Who needs what a recipe makes, most important first: this character, then the own raiders and mates, then
 -- everybody else with a list, then staying alive. Budget and ticks do not matter, a recipe is for good.
 -- returns { { rank, text, dps } }
 function ns.RecipeUse(id)
 	local uses, seen, own = {}, {}, ns.Char().spec
-	local function needs(spec)
-		for _, e in ipairs(ns.Lists[spec] or {}) do if e[1] == id then return true end end
-		for _, f in ipairs(ns.Flasks) do if f[1] == id then return (f.dps[spec] or 0) > 0 end end
-	end
+	local function needs(spec) return inList(spec, id) end
 	local function add(rank, text, dps) uses[#uses + 1] = { rank = rank, text = text, dps = dps or 0 } end
 	local function simmed(name) return (ns.SimFor(name) or {}).dps end
 	local function addOne(rank, text, all)
