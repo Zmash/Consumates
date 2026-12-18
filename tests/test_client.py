@@ -235,6 +235,19 @@ X("PRICES[13519], PRICES[13501] = nil, nil")
 X("ns.Char().recipes = keep Fire('AUCTION_HOUSE_CLOSED') Run(1) AuctionHouseFrame = { IsShown = function() return true end }")
 assert E("ns.Place()") == "Auction House"
 X("AuctionHouseFrame = nil"); assert E("ns.Place()") is None
+# the icon on the auction house, opening with it, and a place of its own there
+X("""AuctionHouseFrame = CreateFrame('Frame') function AuctionHouseFrame:HookScript(n, f) self.scripts[n] = f end
+function House(open) AuctionHouseFrame.shown = open if open then Fire('AUCTION_HOUSE_SHOW') else AuctionHouseFrame.scripts.OnHide() Fire('AUCTION_HOUSE_CLOSED') end Run(1) end
+keepPoint = ns.DB().point ns.DB().point = { 'TOPLEFT', 'BOTTOMLEFT', 11, 22 } ConsumatesWindow:Hide() House(true)""")
+assert not E("ConsumatesWindow:IsShown()") and E("ConsumatesHouseButton ~= nil"), "only an icon unless switched on"
+X("ConsumatesHouseButton.scripts.OnClick()"); assert E("ConsumatesWindow:IsShown()") and E("ConsumatesWindow.point[4]") == 11, "never moved here: where it always is"
+X("ConsumatesWindow.scripts.OnDragStop(ConsumatesWindow)"); assert E("ns.DB().housePoint[3]") == 100 and E("ns.DB().point[3]") == 11
+X("House(false)"); assert not E("ConsumatesWindow:IsShown()"), "opened there, closed with it"
+X("ns.Toggle('Shopping') House(true)"); assert E("ConsumatesWindow.point[4]") == 100
+X("House(false)"); assert E("ConsumatesWindow:IsShown()") and E("ConsumatesWindow.point[4]") == 11, "opened before: stays, back in its place"
+X("ConsumatesWindow:Hide() ns.DB().set.house = true House(true)"); assert E("ConsumatesWindow:IsShown()")
+X("House(false)"); assert not E("ConsumatesWindow:IsShown()")
+X("ns.DB().set.house = false ns.DB().point = keepPoint AuctionHouseFrame = nil")
 X("ns.Toggle('Shopping')")
 # early deaths
 X("RAID = 'Hyjal Summit' for i = 1, 5 do Fire('ENCOUNTER_START') if i > 2 then Fire('PLAYER_DEAD') end Fire('ENCOUNTER_END') end Run(1)")

@@ -14,6 +14,7 @@ local SETTINGS = {
 	{ "share", "Mates can shop for you", "Others see what you are missing" },
 	{ "learn", "Plan with recipes I could learn", "Otherwise only recipes you know" },
 	{ "reminder", "EllesmereUI reminders", "This list's buffs, in raids only" },
+	{ "house", "Open with the auction house", "And close with it" },
 	{ "minimap", "Minimap icon", "Click: list, right-click: settings" },
 }
 
@@ -672,11 +673,19 @@ local function buyers()
 	return items
 end
 
+-- At the auction house the window has a place of its own
+local atHouse, fromHouse = false, false
+local function moveToSpot()
+	local db = ns.DB()
+	local p = atHouse and db.housePoint or db.point
+	win:ClearAllPoints()
+	if p then win:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else win:SetPoint("RIGHT", -60, 60) end
+end
+
 local function createWindow()
 	win = CreateFrame("Frame", "ConsumatesWindow", UIParent)
 	win:SetSize(W, 200)
-	local p = ns.DB().point
-	if p then win:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else win:SetPoint("RIGHT", -60, 60) end
+	moveToSpot()
 	win:SetFrameStrata("HIGH")
 	win:SetClampedToScreen(true)
 	win:SetMovable(true)
@@ -689,7 +698,7 @@ local function createWindow()
 		if not left then return end
 		self:ClearAllPoints()
 		self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
-		ns.DB().point = { "TOPLEFT", "BOTTOMLEFT", left, top }
+		ns.DB()[atHouse and "housePoint" or "point"] = { "TOPLEFT", "BOTTOMLEFT", left, top }
 	end
 	win:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
@@ -879,6 +888,42 @@ function ns.Toggle(page)
 	win:Show()
 	refresh()
 end
+
+-- An icon on the auction house opens the list, or the list opens by itself
+local houseButton
+ns.On("AUCTION_HOUSE_SHOW", function()
+	C_Timer.After(0, function() -- the game may load its window after this event
+		local house = AuctionHouseFrame
+		if not house or not house:IsShown() then return end
+		if not houseButton then
+			local b = CreateFrame("Button", "ConsumatesHouseButton", house)
+			b:SetSize(28, 28)
+			b:SetPoint("BOTTOMRIGHT", house, "TOPRIGHT", 0, 4)
+			b:SetNormalTexture(ICON)
+			EUI.MakeBorder(b, 1, 1, 1, 0.3)
+			b:SetScript("OnClick", function()
+				ns.Toggle()
+				fromHouse = win:IsShown()
+			end)
+			b:SetScript("OnEnter", function(self) tooltip(self, ADDON .. ": shopping list") end)
+			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			houseButton = b
+			house:HookScript("OnHide", function()
+				atHouse = false
+				if win and win:IsShown() then
+					if fromHouse then win:Hide() else moveToSpot() end
+				end
+				fromHouse = false
+			end)
+		end
+		atHouse = true
+		if win then moveToSpot() end
+		if ns.DB().set.house and not (win and win:IsShown()) then
+			ns.Toggle()
+			fromHouse = true
+		end
+	end)
+end)
 
 -- Text to copy by hand
 function ns.ShowCopy(content)

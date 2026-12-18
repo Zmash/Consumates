@@ -7,7 +7,7 @@ local CITIES = { 1637, 1638, 1497, 1519, 1537, 1657 } -- area ids: Orgrimmar, Th
 local EARLY_DEATH_PULLS, EARLY_DEATH_SHARE = 5, 0.5
 
 ns.ADDON = ADDON
-ns.DEFAULTS = { city = true, learn = false, order = true, share = true, minSaving = 5000, reminder = false }
+ns.DEFAULTS = { city = true, learn = false, order = true, share = true, minSaving = 5000, reminder = false, house = false }
 
 function ns.Print(text) print("|cfff0a984" .. ADDON .. "|r " .. text) end
 function ns.Secret(v) return issecretvalue and issecretvalue(v) or false end
