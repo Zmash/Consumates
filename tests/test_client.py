@@ -140,7 +140,7 @@ IsInRaid = function() return false end
 C_ChatInfo = { RegisterAddonMessagePrefix = function() end, SendAddonMessage = function(p, t, c, to) assert(#t <= 255) assert(c == "CHANNEL" and to == 5) sent[#sent + 1] = t end }
 PRICES = { [274275]=319492,[274274]=403375,[274273]=339990,[274276]=390000,[13512]=348915,[13452]=7988,[9206]=10899,[12217]=3458,[250072]=2230,
 	[8928]=800,[8985]=480,[12643]=849,[12404]=896,[248822]=29994,[248823]=13000,[13463]=7499,[13465]=1306,[13466]=1990,[8838]=2215,[8846]=7340 }
-Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(c, id) assert(c) return PRICES[id] end, MultiSearchExact = function(_, names) searched = names end } } }
+Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(c, id) assert(c) return PRICES[id] end, MultiSearchAdvanced = function(_, terms) searched, amounts = {}, {} for i, t in ipairs(terms) do assert(t.isExact) searched[i], amounts[i] = t.searchString, t.quantity end end } } }
 ns = {}
 '''
 
@@ -217,11 +217,12 @@ X(MOVE); X("ns.Toggle('Shopping') ns.Changed() Run(1)"); assert E("ConsumatesStr
 X("ZONE = 'Area 1637' Fire('ZONE_CHANGED_NEW_AREA') Run(1)")
 # auction house, vendor
 X("ns.Toggle('Shopping') Fire('AUCTION_HOUSE_SHOW') Run(1) ConsumatesWindow.foot.main.run()")
-assert E("#searched") >= 8
+assert E("#searched") >= 8 and E("#amounts == #searched"), "all with their amount"
 # every item line searches its item, Recipes the recipe; a mailbox that never said it closed does not get in the way
 CLICK = "for _, f in ipairs(allframes()) do if f.run and f.item == %d and f.shown ~= false then f.run() break end end"
 X("Fire('MAIL_SHOW') Fire('AUCTION_HOUSE_SHOW') Run(1) ns.Toggle('Shopping') searched = nil for _, f in ipairs(allframes()) do if f.run and f.left and f.item and f.shown ~= false then first = f f.run() break end end")
 assert E("#searched") == 1 and E("searched[1] == ns.Name(first.item)") and "Click to search" in E("first.tip")
+assert E("amounts[1]") == int(E("first.left:GetText()").split()[0]), "the amount on the line"
 X("ns.Char().skills = { Alchemy = 300 } keep = ns.Char().recipes ns.Char().recipes = {} ns.Toggle('Recipes') searched = nil " + CLICK % 13452)
 assert E("searched[1] == ns.Name(13491)"), "the recipe, not the elixir"
 SOURCE = "(function() for _, f in ipairs(allframes()) do if f.item == %d and f.right and f.shown ~= false then return f.right.text, f.tip end end end)()"

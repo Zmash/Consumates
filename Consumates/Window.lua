@@ -140,17 +140,27 @@ local function heading(label, here, unit)
 	if here then b.left:SetTextColor(accent()) else b.left:SetTextColor(unpack(DIM)) end
 end
 
+-- How many of an item the list still wants from the auction house
+local function toBuy(id)
+	local plan, n = ns.Plan(), 0
+	for _, g in ipairs(plan and plan.groups or {}) do
+		for _, r in ipairs(g.kind == "Auction House" and g.rows or {}) do if r.id == id then n = n + r.n end end
+	end
+	return n > 0 and n or nil
+end
+
+-- Auctionator fills in the amount when one of the results is opened
 local function searchAll(rows)
 	local api = Auctionator and Auctionator.API and Auctionator.API.v1
 	if not api then return ns.Print("Searching needs Auctionator.") end
-	local names = {}
-	for _, r in ipairs(rows) do names[#names + 1] = ns.Name(r.id) end
-	local ok, err = pcall(api.MultiSearchExact, ADDON, names)
+	local terms = {}
+	for _, r in ipairs(rows) do terms[#terms + 1] = { searchString = ns.Name(r.id), isExact = true, quantity = r.n } end
+	local ok, err = pcall(api.MultiSearchAdvanced, ADDON, terms)
 	if not ok then ns.Print("Auctionator: " .. tostring(err)) end
 end
 
 -- At the auction house every item can be searched with a click, unless the click does something else
-local function itemLine(id, label, mid, right, run, tip)
+local function itemLine(id, label, mid, right, run, tip, n)
 	local b = line()
 	b.icon:SetTexture(C_Item.GetItemIconByID(id))
 	b.icon:SetPoint("LEFT", 8, 0)
@@ -160,7 +170,7 @@ local function itemLine(id, label, mid, right, run, tip)
 	b.mid:SetText(mid or "")
 	b.right:SetText(right or "")
 	if not run and ns.Place() == "Auction House" then
-		run = function() searchAll({ { id = id } }) end
+		run = function() searchAll({ { id = id, n = n or toBuy(id) } }) end
 		tip = (tip and tip .. "\n" or "") .. "Click to search"
 	end
 	b.item, b.tip, b.run, b.hover = id, tip, run, true
@@ -395,7 +405,7 @@ function pages.Orders(plan)
 	for _, o in pairs(db.sent) do
 		any = true
 		heading("At " .. o.to .. ({ sent = ", in the mail", got = ", being crafted", made = ", finished", done = ", on its way back" })[o.state])
-		for _, it in ipairs(o.items) do itemLine(it.id, it.n .. " " .. ns.Name(it.id)) end
+		for _, it in ipairs(o.items) do itemLine(it.id, it.n .. " " .. ns.Name(it.id), nil, nil, nil, nil, it.n) end
 	end
 	for name, o in pairs(plan and plan.orders or {}) do
 		any = true
@@ -406,7 +416,7 @@ function pages.Orders(plan)
 		b.right:SetText("Order")
 		for _, it in ipairs(o.items) do
 			local cost = ns.CraftCost(it.id, ns.Price) * it.n
-			itemLine(it.id, it.n .. " " .. ns.Name(it.id), ns.Money(cost + it.saves), ns.Money(cost))
+			itemLine(it.id, it.n .. " " .. ns.Name(it.id), ns.Money(cost + it.saves), ns.Money(cost), nil, nil, it.n)
 		end
 		local s = line()
 		s.left:SetText("|cff5fd48asaves " .. ns.Money(o.saves) .. "|r")
