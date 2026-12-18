@@ -453,13 +453,16 @@ function pages.Recipes(plan)
 		local m = missing[i]
 		local r = m.recipe
 		local scroll = r.scroll and ns.Price(r.scroll)
-		local source = r.favor and r.favor .. " Favor" or r.price and ns.Money(r.price) or scroll and "AH " .. ns.Money(scroll) or "not on AH"
-		if r.scroll and scroll and not r.favor and not r.price then scrolls[#scrolls + 1] = { id = r.scroll } end
+		local atAH = scroll and not r.favor and not (r.price and r.price <= scroll) -- cheapest first
+		local source = r.favor and r.favor .. " Favor" or atAH and "AH " .. ns.Money(scroll) or r.price and (r.scroll and "Vendor " or "Trainer ") .. ns.Money(r.price)
+			or r.reals and "Reals" or "not on AH"
+		if atAH then scrolls[#scrolls + 1] = { id = r.scroll } end
 		local find = r.scroll and not r.favor and ns.Place() == "Auction House" and function() searchAll({ { id = r.scroll } }) end or nil
 		if find then ns.Name(r.scroll) end -- loads the name, the search goes by it
 		local skillShort = (skills[r.prof] or 0) < r.skill
 		itemLine(m.id, ns.Name(m.id), skillShort and "|cffffc46b" .. r.prof .. " " .. r.skill .. "|r" or "", source, find,
 			(m.saves > 0 and "Saves " .. ns.Money(m.saves) .. " per raid on the current list" or "No saving on the current list")
+			.. (r.vendor and "\nSold by " .. r.vendor .. (r.reals and " for Tarnished Undermine Reals" or r.favor and "" or " for " .. ns.Money(r.price)) or "")
 			.. (find and "\nClick to search the recipe" or ""))
 	end
 	if #missing == 0 then heading("You know every recipe on the list.") end

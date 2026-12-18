@@ -224,6 +224,13 @@ X("Fire('MAIL_SHOW') Fire('AUCTION_HOUSE_SHOW') Run(1) ns.Toggle('Shopping') sea
 assert E("#searched") == 1 and E("searched[1] == ns.Name(first.item)") and "Click to search" in E("first.tip")
 X("ns.Char().skills = { Alchemy = 300 } keep = ns.Char().recipes ns.Char().recipes = {} ns.Toggle('Recipes') searched = nil " + CLICK % 13452)
 assert E("searched[1] == ns.Name(13491)"), "the recipe, not the elixir"
+SOURCE = "(function() for _, f in ipairs(allframes()) do if f.item == %d and f.right and f.shown ~= false then return f.right.text, f.tip end end end)()"
+assert E(SOURCE % 13510)[0] == "Reals" and "Booty Bay" in E(SOURCE % 13510)[1], "nobody sells it for the 4g of its list price"
+assert E(SOURCE % 13444)[0].startswith("Vendor 3") and "Magnus Frostwake" in E(SOURCE % 13444)[1]
+X("PRICES[13519] = 1149899 PRICES[13501] = 500000 ns.Toggle('Recipes')")
+assert E(SOURCE % 13510)[0].startswith("AH 114") and E(SOURCE % 13444)[0].startswith("Vendor 3"), "the cheaper of the two"
+X("PRICES[13501] = 20000 ns.Toggle('Recipes')"); assert E(SOURCE % 13444)[0].startswith("AH 2")
+X("PRICES[13519], PRICES[13501] = nil, nil")
 X("ns.Char().recipes = keep Fire('AUCTION_HOUSE_CLOSED') Run(1) AuctionHouseFrame = { IsShown = function() return true end }")
 assert E("ns.Place()") == "Auction House"
 X("AuctionHouseFrame = nil"); assert E("ns.Place()") is None

@@ -22,25 +22,25 @@ ns.Buff = {
 	[274276] = 1293743, -- Flask of Natural Swiftness
 }
 
--- crafted item -> recipe; price: copper at the vendor or trainer, favor: Merchant's Favor
+-- crafted item -> recipe; price: copper at the vendor or trainer, favor: Merchant's Favor, reals: sold for Tarnished Undermine Reals
 ns.Recipes = {
-	[3824] = { spell = 3449, prof = "Alchemy", skill = 165, scroll = 6068, price = 1500, makes = 2, mats = { { 3818, 4 }, { 3369, 4 }, { 3372, 1 } } }, -- Shadow Oil
+	[3824] = { spell = 3449, prof = "Alchemy", skill = 165, scroll = 6068, price = 1500, vendor = "Vendor-Tron 1000, Desolace", makes = 2, mats = { { 3818, 4 }, { 3369, 4 }, { 3372, 1 } } }, -- Shadow Oil
 	[9155] = { spell = 11461, prof = "Alchemy", skill = 235, price = 10000, makes = 1, mats = { { 8839, 1 }, { 3821, 1 }, { 8925, 1 } } }, -- Arcane Elixir
 	[9206] = { spell = 11472, prof = "Alchemy", skill = 245, scroll = 9298, makes = 1, mats = { { 8838, 1 }, { 8846, 1 }, { 8925, 1 } } }, -- Elixir of Greater Strength
-	[12217] = { spell = 15906, prof = "Cooking", skill = 200, scroll = 12239, price = 7000, makes = 1, mats = { { 12037, 1 }, { 4402, 1 }, { 2692, 1 } } }, -- Dragonbreath Chili
-	[13444] = { spell = 17580, prof = "Alchemy", skill = 295, scroll = 13501, price = 30000, makes = 1, mats = { { 13463, 2 }, { 13467, 1 }, { 8925, 1 } } }, -- Major Mana Potion
+	[12217] = { spell = 15906, prof = "Cooking", skill = 200, scroll = 12239, price = 7000, vendor = "Ogg'marr or Helenia Olden, Dustwallow Marsh", makes = 1, mats = { { 12037, 1 }, { 4402, 1 }, { 2692, 1 } } }, -- Dragonbreath Chili
+	[13444] = { spell = 17580, prof = "Alchemy", skill = 295, scroll = 13501, price = 30000, vendor = "Magnus Frostwake, Western Plaguelands (needs Spectral Essence from Scholomance)", makes = 1, mats = { { 13463, 2 }, { 13467, 1 }, { 8925, 1 } } }, -- Major Mana Potion
 	[13452] = { spell = 17571, prof = "Alchemy", skill = 280, scroll = 13491, makes = 1, mats = { { 13465, 2 }, { 13466, 2 }, { 8925, 1 } } }, -- Elixir of the Mongoose
 	[13454] = { spell = 17573, prof = "Alchemy", skill = 285, scroll = 13493, makes = 1, mats = { { 13463, 2 }, { 13465, 1 }, { 8925, 1 } } }, -- Greater Arcane Elixir
 	[13457] = { spell = 17574, prof = "Alchemy", skill = 290, scroll = 13494, makes = 1, mats = { { 7068, 1 }, { 13463, 1 }, { 8925, 1 } } }, -- Greater Fire Protection Potion
-	[13510] = { spell = 17635, prof = "Alchemy", skill = 300, scroll = 13519, price = 40000, makes = 1, mats = { { 8846, 20 }, { 13423, 6 }, { 13468, 1 }, { 8925, 1 } } }, -- Flask of the Titans
-	[13511] = { spell = 17636, prof = "Alchemy", skill = 300, scroll = 13520, price = 40000, makes = 1, mats = { { 13463, 20 }, { 13467, 6 }, { 13468, 1 }, { 8925, 1 } } }, -- Flask of Distilled Wisdom
-	[13512] = { spell = 17637, prof = "Alchemy", skill = 300, scroll = 13521, price = 40000, makes = 1, mats = { { 13463, 20 }, { 13465, 6 }, { 13468, 1 }, { 8925, 1 } } }, -- Flask of Supreme Power
-	[13934] = { spell = 18246, prof = "Cooking", skill = 275, scroll = 13948, price = 20000, makes = 1, mats = { { 13893, 1 }, { 2692, 1 }, { 3713, 1 } } }, -- Mightfish Steak
+	[13510] = { spell = 17635, prof = "Alchemy", skill = 300, scroll = 13519, vendor = "Pix Xizzix, Booty Bay", reals = true, makes = 1, mats = { { 8846, 20 }, { 13423, 6 }, { 13468, 1 }, { 8925, 1 } } }, -- Flask of the Titans
+	[13511] = { spell = 17636, prof = "Alchemy", skill = 300, scroll = 13520, vendor = "Pix Xizzix, Booty Bay", reals = true, makes = 1, mats = { { 13463, 20 }, { 13467, 6 }, { 13468, 1 }, { 8925, 1 } } }, -- Flask of Distilled Wisdom
+	[13512] = { spell = 17637, prof = "Alchemy", skill = 300, scroll = 13521, vendor = "Pix Xizzix, Booty Bay", reals = true, makes = 1, mats = { { 13463, 20 }, { 13465, 6 }, { 13468, 1 }, { 8925, 1 } } }, -- Flask of Supreme Power
+	[13934] = { spell = 18246, prof = "Cooking", skill = 275, scroll = 13948, price = 20000, vendor = "Sheendra Tallgrass or Vivianna, Feralas", makes = 1, mats = { { 13893, 1 }, { 2692, 1 }, { 3713, 1 } } }, -- Mightfish Steak
 	[249870] = { spell = 1249962, prof = "Cooking", skill = 250, scroll = 249884, makes = 1, mats = { { 8766, 1 }, { 13465, 2 } } }, -- Sage's Tea
 	[250067] = { spell = 1250144, prof = "Cooking", skill = 275, scroll = 250175, makes = 1, mats = { { 12223, 3 }, { 3713, 2 } } }, -- Bat Hachee
-	[250333] = { spell = 1250782, prof = "Alchemy", skill = 195, scroll = 250369, favor = 120, makes = 1, mats = { { 8836, 2 }, { 8831, 1 }, { 8925, 1 } } }, -- Greater Cleric's Elixir
-	[250335] = { spell = 1250784, prof = "Alchemy", skill = 200, scroll = 250371, favor = 120, makes = 1, mats = { { 8838, 3 }, { 8925, 1 } } }, -- Elixir of Greater Fortitude
-	[250341] = { spell = 1250790, prof = "Alchemy", skill = 175, scroll = 250377, favor = 120, makes = 1, mats = { { 8839, 2 }, { 8836, 1 }, { 8925, 1 } } }, -- Greater Mageblood Elixir
+	[250333] = { spell = 1250782, prof = "Alchemy", skill = 195, scroll = 250369, favor = 120, vendor = "Apothecary Durelle (Barrens) or Nina Surefire (Redridge)", makes = 1, mats = { { 8836, 2 }, { 8831, 1 }, { 8925, 1 } } }, -- Greater Cleric's Elixir
+	[250335] = { spell = 1250784, prof = "Alchemy", skill = 200, scroll = 250371, favor = 120, vendor = "Apothecary Durelle (Barrens) or Nina Surefire (Redridge)", makes = 1, mats = { { 8838, 3 }, { 8925, 1 } } }, -- Elixir of Greater Fortitude
+	[250341] = { spell = 1250790, prof = "Alchemy", skill = 175, scroll = 250377, favor = 120, vendor = "Apothecary Durelle (Barrens) or Nina Surefire (Redridge)", makes = 1, mats = { { 8839, 2 }, { 8836, 1 }, { 8925, 1 } } }, -- Greater Mageblood Elixir
 	[274273] = { spell = 1293559, prof = "Alchemy", skill = 300, scroll = 274277, makes = 1, mats = { { 248822, 1 }, { 248821, 12 }, { 13464, 9 }, { 18256, 1 } } }, -- Flask of Natural Accuracy
 	[274274] = { spell = 1293560, prof = "Alchemy", skill = 300, scroll = 274278, makes = 1, mats = { { 248822, 1 }, { 248821, 18 }, { 13465, 6 }, { 18256, 1 } } }, -- Flask of Natural Aggression
 	[274275] = { spell = 1293561, prof = "Alchemy", skill = 300, scroll = 274279, makes = 1, mats = { { 248822, 1 }, { 248823, 12 }, { 13463, 9 }, { 18256, 1 } } }, -- Flask of Natural Precision
