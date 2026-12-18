@@ -424,6 +424,8 @@ C = client(SMITH)
 C.execute("""ns.Char().recipes[13452] = true PRICES[13452] = 9000000 Fire('TRADE_SKILL_SHOW') ns.Toggle('Shopping') Run(1)
 for _, f in ipairs(allframes()) do if f.run and f.item == 13452 and f.shown ~= false and f.left and f.tip == 'Click to open the recipe' then f.run() break end end""")
 assert C.eval("recipeShown and recipeShown[1]") == C.eval("ns.Recipes[13452].spell") and C.eval("recipeShown[2]") == 2485 and C.eval("crafted") is None, "shown, not crafted"
+C.execute("Fire('TRADE_SKILL_CLOSE') Fire('BANKFRAME_OPENED') Run(1)"); assert C.eval("ns.Place()") == "Bank"
+C.execute("ProfessionsFrame = CreateFrame('Frame')"); assert C.eval("ns.Place()") == "Craft" and C.eval("ns.AtBank()"), "a bank that never said it closed"
 # a group of its own in Baganator's bags
 G = client(RAIDER)
 G.execute("Baganator = { API = { RegisterItemSetSource = function(label, id, info, names) set, sets = info, names end } } ns.Start()")
@@ -469,7 +471,7 @@ V.execute("FAVOR = 300 STOCK = { 250369, 250371, 250377 } ns.Char().recipes = {}
 assert V.eval("ConsumatesVendor.budget.text") == "You have 300, enough for 2 of 3, 60 short" and V.eval("rows()").count(":ok") == 3, V.eval("ConsumatesVendor.budget.text")
 V.execute("FAVOR = 360 ns.Changed() Run(1)"); assert V.eval("ConsumatesVendor.budget.text") == "You have 360, enough for all 3"
 V.execute("STOCK = { 13501 } ns.Changed() Run(1)"); assert V.eval("ConsumatesVendor.budget.text == 'You have ' .. ns.Money(10000) .. ', ' .. ns.Money(20000) .. ' short'")
-V.execute("Fire('MERCHANT_CLOSED') Run(1)"); assert V.eval("ConsumatesVendor.shown") is False and V.eval("#orders") == 1
+V.execute("MerchantFrame:Hide() Fire('MERCHANT_CLOSED') Run(1)"); assert V.eval("ConsumatesVendor.shown") is False and V.eval("#orders") == 1
 # a low character without any raider
 N = client(BANK)
 N.execute("ns.Toggle() ns.Toggle('Orders') ns.Toggle('Options') ns.Toggle('Recipes') ns.Toggle('Sim')")

@@ -281,7 +281,7 @@ end
 
 ns.On("BANKFRAME_OPENED", function()
 	C_Timer.After(0.5, function() -- the stock of the bank is read first
-		if not ns.DB().set.bank or ns.Place() ~= "Bank" or InCombatLockdown() then return end
+		if not ns.DB().set.bank or not ns.AtBank() or InCombatLockdown() then return end
 		local plan = ns.Plan()
 		for _, g in ipairs(plan and plan.groups or {}) do if g.kind == "Bank" then takeFromBank(g.rows) end end
 	end)
@@ -406,7 +406,7 @@ function pages.Shopping(plan)
 			local right = r.unknown and "no price" or r.cost and r.cost > 0 and ns.Money(r.cost) or ""
 			if r.saves then right = "|cff5fd48asaves " .. ns.Money(r.saves) .. "|r" end
 			local click
-			if place == "Craft" and g.kind == "Craft" and not g.name then click = function() openRecipe(r.id) end end
+			if place ~= "Auction House" and g.kind == "Craft" and not g.name then click = function() openRecipe(r.id) end end
 			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or "", right, click,
 				click and "Click to open the recipe" or nil)
 		end

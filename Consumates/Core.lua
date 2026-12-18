@@ -380,9 +380,15 @@ end
 -------------------------------------------------------------------------------
 local places = {}
 function ns.Place()
-	if AuctionHouseFrame and AuctionHouseFrame:IsShown() then return "Auction House" end
+	-- what is on the screen beats the events: a close that never came would hide the next place
+	for _, p in ipairs({ { "AuctionHouseFrame", "Auction House" }, { "MailFrame", "Mailbox" }, { "MerchantFrame", "Vendor" }, { "ProfessionsFrame", "Craft" } }) do
+		local f = _G[p[1]]
+		if f and f:IsShown() then return p[2] end
+	end
 	for _, p in ipairs({ "Mailbox", "Bank", "Auction House", "Vendor", "Craft" }) do if places[p] then return p end end
 end
+
+function ns.AtBank() return places.Bank or false end
 
 function ns.InCity()
 	local zone = GetRealZoneText()
