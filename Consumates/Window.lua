@@ -408,7 +408,8 @@ function pages.Shopping(plan)
 			if r.saves then right = "|cff5fd48asaves " .. ns.Money(r.saves) .. "|r" end
 			local click
 			if place ~= "Auction House" and GROUP_PLACE[g.kind] == "Craft" and not g.name then click = function() openRecipe(r.id) end end
-			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or "", right, click,
+			local makes = GROUP_PLACE[g.kind] == "Craft" and ns.Recipes[r.id].makes or 1 -- 8 oils are 4 crafts
+			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or makes > 1 and "craft " .. math.ceil(r.n / makes) .. "x" or "", right, click,
 				click and "Click to open the recipe" or nil)
 		end
 	end

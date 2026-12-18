@@ -435,6 +435,10 @@ F.execute("for _, f in ipairs(allframes()) do if f.run and f.item == 279967 and 
 assert F.eval("recipeShown[1]") == 1229745
 assert F.eval("ns.KnownMessage('K')").endswith(":") and F.eval("ns.Base36(279967)") not in F.eval("ns.NeedMessage()")
 F.execute("ns.DB().set.learn = true ns.Toggle('Recipes') Run(1) ns.Plan()")
+# one craft makes two Shadow Oils: the list says how often to craft
+O = client('{ "Rook", "Marsh", class = "SHAMAN", level = 60, spec = 2, alchemy = 300 }')
+O.execute("ns.Char().recipes[3824] = true PRICES[3824], PRICES[3818], PRICES[3369] = 900000, 100, 100 ns.Toggle('Shopping') Run(1)")
+assert O.eval("(function() for _, f in ipairs(allframes()) do if f.item == 3824 and f.shown ~= false and f.mid and f.mid.text ~= '' then return f.left.text, f.mid.text end end end)()")[1] == "craft 4x"
 # a group of its own in Baganator's bags
 G = client(RAIDER)
 G.execute("Baganator = { API = { RegisterItemSetSource = function(label, id, info, names) set, sets = info, names end } } ns.Start()")
