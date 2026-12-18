@@ -343,7 +343,7 @@ local function groupTitle(g)
 	if g.kind == "Mail" then return "Send to " .. g.name end
 	if g.kind == "Order" then return "Order from " .. g.name end
 	if g.kind == "Craft" then return g.name and "Craft on " .. g.name or "Craft" end
-	if g.kind == "Campfire" then return "For the campfire" .. (g.name and ", craft on " .. g.name or "") end
+	if g.kind == "Campfire" then return "Craft for the campfire" .. (g.name and " on " .. g.name or "") end
 	if g.kind == "Mailbox" then return "In your mailbox" end
 	return g.kind
 end
@@ -370,10 +370,18 @@ local pages = {}
 function pages.Shopping(plan)
 	local c, n = plan.char, 0
 	win.shown = plan
+	local top, at, camp = y + 6, 0, false
 	for i, row in ipairs(plan.rows) do
 		local b = win.slots[i]
 		if not b then break end
-		n = i
+		if ns.Camp[row.id] and not camp then -- apart from the list: a choice, off until ticked
+			camp = true
+			if i > 1 then y = top + math.ceil(at / GRID) * SLOT + 2 end
+			heading("For the campfire, click what you want to bring")
+			top, at = y + 2, 0
+		end
+		b:SetPoint("TOPLEFT", 8 + at % GRID * SLOT, -top - math.floor(at / GRID) * SLOT)
+		n, at = i, at + 1
 		local have = ns.Have(c, row.id)
 		b.row, b.item = row, row.id
 		b.icon:SetTexture(C_Item.GetItemIconByID(row.id))
@@ -386,7 +394,7 @@ function pages.Shopping(plan)
 		b.dps = plan.sim and plan.sim.dps and plan.sim.dps[row.id]
 		b:Show()
 	end
-	if n > 0 then y = y + 6 + math.ceil(n / GRID) * SLOT + 2 end
+	if n > 0 then y = top + math.ceil(at / GRID) * SLOT + 2 end
 
 	local suggest, deaths, pulls = ns.SuggestSafe(c, plan.raid.key)
 	if suggest then
@@ -818,7 +826,6 @@ local function createWindow()
 	for i = 1, 24 do
 		local b = CreateFrame("Button", nil, win.body)
 		b:SetSize(SLOT - 4, SLOT - 4)
-		b:SetPoint("TOPLEFT", 8 + (i - 1) % GRID * SLOT, -6 - math.floor((i - 1) / GRID) * SLOT)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
 		b.icon:SetAllPoints()
 		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -836,6 +843,7 @@ local function createWindow()
 		b:SetScript("OnClick", function(self)
 			local c = win.shown.char
 			c.off[c.profile][self.row.key] = self.row.on
+			if ns.Camp[self.row.id] then for _, off in pairs(c.off) do off[self.row.key] = self.row.on end end -- whatever the budget
 			ns.Changed()
 			refresh()
 		end)

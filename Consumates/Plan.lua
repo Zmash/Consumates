@@ -53,7 +53,7 @@ function ns.BuildList(opts)
 	addAll(ns.Lists[opts.spec])
 	if opts.focus == "Safe" then addAll(ns.Safe) end
 	addAll(ns.ByRaid[opts.raid.key])
-	for _, id in ipairs(opts.camp or {}) do add(id, 1, id) end
+	for _, id in ipairs(opts.camp or {}) do add(id, 1, id, true) end
 	return rows
 end
 

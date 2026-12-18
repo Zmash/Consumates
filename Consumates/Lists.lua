@@ -2,7 +2,7 @@
 local _, ns = ...
 
 ns.VENDOR = { [3371] = 4, [3372] = 40, [8925] = 500, [18256] = 6000, -- vials: copper each at the vendor
-	[159] = 5, [2320] = 10, [4470] = 38, [11291] = 4500 } -- water, thread, Simple Wood, Star Wood
+	[159] = 5, [2320] = 10, [4470] = 38 } -- water, thread, Simple Wood
 
 -- natural: the Natural flasks' 2% bonus works here
 ns.Raids = {
@@ -55,12 +55,9 @@ function ns.Amount(id, amount, stones)
 	return ns.Stones[id] and amount * ((stones or ns.Stones)[id] or 0) or amount
 end
 
--- For a campfire before the raid: one of each thing this character can make itself. Only what gives a raid buff,
--- no workstations. The kit: the biggest one known. The Expert kit stays out, its wood costs 20 gold a fire.
-ns.CampKits = { 279961, 279981 }
+-- To put beside a campfire before the raid: what this character can make itself and what gives a raid buff.
+-- No fires, no workstations. Off until ticked: each player can only place one an hour.
 ns.Camp = {
-	[279981] = { spell = 1229737, makes = 1, mats = { { 4470, 1 } } }, -- Basic Campfire Kit
-	[279961] = { spell = 1283400, makes = 1, mats = { { 11291, 1 } } }, -- Journeyman Campfire Kit
 	[279967] = { spell = 1229745, makes = 1, mats = { { 6291, 1 }, { 3371, 1 } } }, -- Fish Bowl: 8% stats
 	[279979] = { spell = 1229517, makes = 1, mats = { { 2318, 3 }, { 4470, 2 } } }, -- Camp Chair: 2% crit
 	[279960] = { spell = 1230161, makes = 1, mats = { { 2835, 1 }, { 2840, 1 } } }, -- Lodestone: attack power
@@ -73,13 +70,9 @@ ns.Camp = {
 	[279973] = { spell = 1263425, makes = 1, mats = { { 2996, 1 }, { 2320, 1 } } }, -- Faction Banner, Alliance: Spirit
 }
 function ns.CampFor(known)
-	local list, kit = {}, nil
-	for _, id in ipairs(ns.CampKits) do if known[id] then kit = kit or id end end
-	for id in pairs(ns.Camp) do
-		if known[id] and id ~= ns.CampKits[1] and id ~= ns.CampKits[2] then list[#list + 1] = id end
-	end
+	local list = {}
+	for id in pairs(ns.Camp) do if known[id] then list[#list + 1] = id end end
 	table.sort(list)
-	if kit then table.insert(list, 1, kit) end
 	return list
 end
 

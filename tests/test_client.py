@@ -429,6 +429,9 @@ C.execute("ProfessionsFrame = CreateFrame('Frame')"); assert C.eval("ns.Place()"
 # campfire: learned by itself, a group of its own, a click opens its recipe, mates do not hear of it
 F = client(RAIDER)
 F.execute("ME.spells = { [1229745] = true } Fire('TRADE_SKILL_SHOW') Fire('TRADE_SKILL_LIST_UPDATE') ns.ReadRecipes() ns.Toggle('Shopping') Run(1)")
+assert F.eval("(function() for _, g in ipairs(ns.Plan().groups) do if g.kind == 'Campfire' then return 1 end end end)()") is None, "off until ticked"
+F.execute("for _, b in ipairs(ConsumatesWindow.slots) do if b.item == 279967 then b.scripts.OnClick(b) end end Run(1)")
+assert F.eval("ns.Char().off.Normal[279967]") is False and F.eval("ns.Char().off.Cheap[279967]") is False, "whatever the budget"
 assert F.eval("ns.Char().recipes[279967]") is True and F.eval("ns.ForRaid(279967)") and not F.eval("ns.ForRaid(279956)")
 assert F.eval("(function() for _, g in ipairs(ns.Plan().groups) do if g.kind == 'Campfire' then return #g.rows, g.rows[1].id end end end)()") == (1, 279967)
 F.execute("for _, f in ipairs(allframes()) do if f.run and f.item == 279967 and f.shown ~= false and f.left and f.tip == 'Click to open the recipe' then f.run() break end end")
