@@ -45,6 +45,13 @@ L.execute('g, o, s = ns.MakePlan({ rows=one, target="Main", viewer="Alt", chars=
 assert dict(E("rows(g,'Mail','Main')")) == {13452: 2} and dict(E("rows(g,'Bank')")) == {13452: 1} and dict(E("rows(g,'Auction House')")) == {13452: 1}
 L.execute('chars.Main.mail[13452] = 4; g = ns.MakePlan({ rows=one, target="Main", viewer="Alt", chars=chars, crafters={}, price=price })')
 assert E("#g") == 0, "what is in the mail is not bought again"
+# Demonic Runes are soulbound Dark Runes: the raider's own count, nobody else's
+L.execute('''runes = { { id=20520, need=10, key=20520, on=true } }
+chars = { Main = { bags={[12662]=8}, bank={}, mail={} }, Alt = { bags={[12662]=5}, bank={}, mail={} } }
+g, o, s = ns.MakePlan({ rows=runes, target="Main", viewer="Main", chars=chars, crafters={}, price=price })''')
+assert E("#g") == 1 and dict(E("rows(g,'Auction House')")) == {20520: 2} and E("s.missing[1].n") == 2 and E("ns.Have(chars.Main, 20520)") == 8
+L.execute('''chars.Main.bank[12662] = 4; g, o, s = ns.MakePlan({ rows=runes, target="Main", viewer="Main", chars=chars, crafters={}, price=price })''')
+assert E("#g") == 1 and dict(E("rows(g,'Bank')")) == {12662: 2} and E("s.stocked") == 1
 # crafting on an own character, seen from the bank character: buy the mats, mail them over
 L.execute('''chars = { Main = { bags={[13465]=2}, bank={}, mail={} }, Alt = { bags={[13466]=5}, bank={}, mail={} } }
 two = { { id=13452, need=3, key=13452, on=true } }

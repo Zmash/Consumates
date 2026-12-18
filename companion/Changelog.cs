@@ -7,6 +7,7 @@ class Change {
     public static readonly Change[] Log = {
         new Change("0.4.3", "Missing recipes at the vendor", "Open a vendor who sells a recipe you lack and a small bar shows who it is for, what it brings and what crafting saves. One button each, nothing is bought by itself."),
         new Change("0.4.3", "What it brings your mates", "Your sim values go to your mates and theirs to you, so recipes show the DPS for them too. Both need 0.4.3."),
+        new Change("0.4.3", "Demonic Runes count", "A Demonic Rune does the same as a Dark Rune, so you only buy what is missing after both."),
         new Change("0.4.3", "Major Frenzy Potion for rogues", "About 10 DPS more in the sim. It is on the rogue list and in the recipes now."),
         new Change("0.4.2", "Click to search", "At the auction house a click on any item in the list, under Recipes or Sim searches it. Some clicks did nothing before."),
         new Change("0.4.2", "Honest recipe prices", "Recipes says Vendor, Trainer or AH and shows the cheapest. Flask recipes no longer claim to cost 4 gold. The tooltip names the seller."),

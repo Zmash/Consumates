@@ -156,9 +156,15 @@ function ns.MakePlan(input)
 	for _, row in ipairs(input.rows) do
 		if row.on then
 			total = total + 1
-			local have = count(chars[target], "bags", row.id) + count(chars[target], "bank", row.id) + count(chars[target], "mail", row.id)
-			if have >= row.need then stocked = stocked + 1 end
-			local miss = fromStock(row.id, row.need, target)
+			if ns.Have(chars[target], row.id) >= row.need then stocked = stocked + 1 end
+			local twin, want = ns.Twins[row.id], row.need
+			if twin then
+				want = want - take(target, "bags", twin, want)
+				local n = take(target, "bank", twin, want)
+				if n > 0 and target == viewer then push("Bank", nil, { id = twin, n = n }) end
+				want = want - n
+			end
+			local miss = fromStock(row.id, want, target)
 			miss = miss - math.min(miss, input.sent and input.sent[row.id] or 0)
 			if miss > 0 then
 				missing[#missing + 1] = { id = row.id, n = miss }

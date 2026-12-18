@@ -54,6 +54,16 @@ function ns.Amount(id, amount, stones)
 	return ns.Stones[id] and amount * ((stones or ns.Stones)[id] or 0) or amount
 end
 
+-- The same effect on the same cooldown, but soulbound: what the raider has of it counts, nobody can buy or send it
+ns.Twins = { [20520] = 12662 } -- Dark Rune: Demonic Rune
+function ns.Have(c, id)
+	local n, twin = 0, ns.Twins[id]
+	for _, where in ipairs({ "bags", "bank", "mail" }) do
+		n = n + (c[where] and ((c[where][id] or 0) + (twin and c[where][twin] or 0)) or 0)
+	end
+	return n
+end
+
 -- Added in Safe, and in Onyxia's Lair whatever the focus (her breath and Deep Breath are fire)
 ns.Safe = {
 	{ 250335, 4, 4 }, -- Elixir of Greater Fortitude

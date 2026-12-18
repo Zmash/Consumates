@@ -322,7 +322,7 @@ function pages.Shopping(plan)
 		local b = win.slots[i]
 		if not b then break end
 		n = i
-		local have = (c.bags[row.id] or 0) + (c.bank[row.id] or 0) + (c.mail[row.id] or 0)
+		local have = ns.Have(c, row.id)
 		b.row, b.item = row, row.id
 		b.icon:SetTexture(C_Item.GetItemIconByID(row.id))
 		b.icon:SetDesaturated(not row.on)
