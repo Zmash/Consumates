@@ -240,15 +240,29 @@ X("AuctionHouseFrame = nil"); assert E("ns.Place()") is None
 X("""AuctionHouseFrame = CreateFrame('Frame') function AuctionHouseFrame:HookScript(n, f) self.scripts[n] = f end
 function House(open) AuctionHouseFrame.shown = open if open then Fire('AUCTION_HOUSE_SHOW') else AuctionHouseFrame.scripts.OnHide() Fire('AUCTION_HOUSE_CLOSED') end Run(1) end
 keepPoint = ns.DB().point ns.DB().point = { 'TOPLEFT', 'BOTTOMLEFT', 11, 22 } ConsumatesWindow:Hide() House(true)""")
-assert not E("ConsumatesWindow:IsShown()") and E("ConsumatesHouseButton ~= nil"), "only an icon unless switched on"
-X("ConsumatesHouseButton.scripts.OnClick()"); assert E("ConsumatesWindow:IsShown()") and E("ConsumatesWindow.point[4]") == 11, "never moved here: where it always is"
+assert not E("ConsumatesWindow:IsShown()") and E("ConsumatesButton_house ~= nil"), "only an icon unless switched on"
+X("ConsumatesButton_house.scripts.OnClick()"); assert E("ConsumatesWindow:IsShown()") and E("ConsumatesWindow.point[4]") == 11, "never moved here: where it always is"
 X("ConsumatesWindow.scripts.OnDragStop(ConsumatesWindow)"); assert E("ns.DB().housePoint[3]") == 100 and E("ns.DB().point[3]") == 11
 X("House(false)"); assert not E("ConsumatesWindow:IsShown()"), "opened there, closed with it"
 X("ns.Toggle('Shopping') House(true)"); assert E("ConsumatesWindow.point[4]") == 100
 X("House(false)"); assert E("ConsumatesWindow:IsShown()") and E("ConsumatesWindow.point[4]") == 11, "opened before: stays, back in its place"
 X("ConsumatesWindow:Hide() ns.DB().set.house = true House(true)"); assert E("ConsumatesWindow:IsShown()")
 X("House(false)"); assert not E("ConsumatesWindow:IsShown()")
-X("ns.DB().set.house = false ns.DB().point = keepPoint AuctionHouseFrame = nil")
+# the same on the profession window, for professions with recipes of ours
+X("""ns.DB().set.house = false ProfessionsFrame = CreateFrame('Frame') function ProfessionsFrame:HookScript(n, f) self.scripts[n] = f end
+C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionID = LINE } end
+function Craft(line, event) LINE = line ProfessionsFrame.shown = line ~= nil if line then Fire(event or 'TRADE_SKILL_SHOW') else ProfessionsFrame.scripts.OnHide() Fire('TRADE_SKILL_CLOSE') end Run(1) end
+ns.DB().set.craft = true Craft(182)""")
+assert E("ConsumatesButton_craft") is None and not E("ConsumatesWindow:IsShown()"), "not for Herbalism"
+X("Craft(0)"); assert not E("ConsumatesWindow:IsShown()"), "not loaded yet"
+X("Craft(171, 'TRADE_SKILL_LIST_UPDATE')"); assert E("ConsumatesWindow:IsShown()") and E("ConsumatesButton_craft:IsShown()") and E("ConsumatesWindow.point[4]") == 11
+X("ConsumatesWindow.scripts.OnDragStop(ConsumatesWindow)"); assert E("ns.DB().craftPoint[3]") == 100 and E("ns.DB().point[3]") == 11
+X("ConsumatesWindow:Hide() Craft(171, 'TRADE_SKILL_LIST_UPDATE')"); assert not E("ConsumatesWindow:IsShown()"), "closed by hand: stays closed"
+X("ConsumatesButton_craft.scripts.OnClick()"); assert E("ConsumatesWindow:IsShown()")
+X("Craft(182, 'TRADE_SKILL_DATA_SOURCE_CHANGED')"); assert not E("ConsumatesWindow:IsShown()") and not E("ConsumatesButton_craft:IsShown()"), "switched to another profession"
+X("Craft(185)"); assert E("ConsumatesWindow:IsShown()") and E("ConsumatesButton_craft:IsShown()")
+X("Craft(nil)"); assert not E("ConsumatesWindow:IsShown()")
+X("ns.DB().set.craft = false ProfessionsFrame = nil ns.DB().point = keepPoint AuctionHouseFrame = nil")
 X("ns.Toggle('Shopping')")
 # early deaths
 X("RAID = 'Hyjal Summit' for i = 1, 5 do Fire('ENCOUNTER_START') if i > 2 then Fire('PLAYER_DEAD') end Fire('ENCOUNTER_END') end Run(1)")

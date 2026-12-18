@@ -16,6 +16,7 @@ local SETTINGS = {
 	{ "reminder", "EllesmereUI reminders", "This list's buffs, in raids only" },
 	{ "bank", "Take from the bank", "What your list needs, as soon as you open it" },
 	{ "house", "Open with the auction house", "And close with it" },
+	{ "craft", "Open with Alchemy and Cooking", "And close with the profession window" },
 	{ "minimap", "Minimap icon", "Click: list, right-click: settings" },
 }
 
@@ -712,11 +713,12 @@ local function buyers()
 	return items
 end
 
--- At the auction house the window has a place of its own
-local atHouse, fromHouse = false, false
+-- Beside the auction house and the profession window the list has a place of its own
+local SPOTS = { house = "housePoint", craft = "craftPoint" }
+local spot, opener -- where the list is now, and which of the two opened it
 local function moveToSpot()
 	local db = ns.DB()
-	local p = atHouse and db.housePoint or db.point
+	local p = spot and db[SPOTS[spot]] or db.point
 	win:ClearAllPoints()
 	if p then win:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else win:SetPoint("RIGHT", -60, 60) end
 end
@@ -737,7 +739,7 @@ local function createWindow()
 		if not left then return end
 		self:ClearAllPoints()
 		self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
-		ns.DB()[atHouse and "housePoint" or "point"] = { "TOPLEFT", "BOTTOMLEFT", left, top }
+		ns.DB()[spot and SPOTS[spot] or "point"] = { "TOPLEFT", "BOTTOMLEFT", left, top }
 	end
 	win:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
@@ -928,41 +930,66 @@ function ns.Toggle(page)
 	refresh()
 end
 
--- An icon on the auction house opens the list, or the list opens by itself
-local houseButton
+-- An icon on the auction house and on the profession window opens the list, or the list opens by itself
+local beside, isOpen = {}, {}
+local function leave(kind)
+	if not isOpen[kind] then return end
+	isOpen[kind] = nil
+	if spot == kind then spot = nil end
+	if win and win:IsShown() then
+		if opener == kind then win:Hide() else moveToSpot() end
+	end
+	if opener == kind then opener = nil end
+end
+
+local function enter(kind, frame)
+	local b = beside[kind]
+	if not b then
+		b = CreateFrame("Button", "ConsumatesButton_" .. kind, frame)
+		b:SetSize(28, 28)
+		b:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, 4)
+		b:SetNormalTexture(ICON)
+		EUI.MakeBorder(b, 1, 1, 1, 0.3)
+		b:SetScript("OnClick", function()
+			ns.Toggle()
+			opener = win:IsShown() and kind or nil
+		end)
+		b:SetScript("OnEnter", function(self) tooltip(self, ADDON .. ": shopping list") end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		beside[kind] = b
+		frame:HookScript("OnHide", function() leave(kind) end)
+	end
+	b:Show()
+	if isOpen[kind] then return end -- closed by hand it stays closed
+	isOpen[kind], spot = true, kind
+	if win then moveToSpot() end
+	if ns.DB().set[kind] and not (win and win:IsShown()) then
+		ns.Toggle()
+		opener = kind
+	end
+end
+
 ns.On("AUCTION_HOUSE_SHOW", function()
 	C_Timer.After(0, function() -- the game may load its window after this event
-		local house = AuctionHouseFrame
-		if not house or not house:IsShown() then return end
-		if not houseButton then
-			local b = CreateFrame("Button", "ConsumatesHouseButton", house)
-			b:SetSize(28, 28)
-			b:SetPoint("BOTTOMRIGHT", house, "TOPRIGHT", 0, 4)
-			b:SetNormalTexture(ICON)
-			EUI.MakeBorder(b, 1, 1, 1, 0.3)
-			b:SetScript("OnClick", function()
-				ns.Toggle()
-				fromHouse = win:IsShown()
-			end)
-			b:SetScript("OnEnter", function(self) tooltip(self, ADDON .. ": shopping list") end)
-			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-			houseButton = b
-			house:HookScript("OnHide", function()
-				atHouse = false
-				if win and win:IsShown() then
-					if fromHouse then win:Hide() else moveToSpot() end
-				end
-				fromHouse = false
-			end)
-		end
-		atHouse = true
-		if win then moveToSpot() end
-		if ns.DB().set.house and not (win and win:IsShown()) then
-			ns.Toggle()
-			fromHouse = true
-		end
+		if AuctionHouseFrame and AuctionHouseFrame:IsShown() then enter("house", AuctionHouseFrame) end
 	end)
 end)
+
+-- Only professions the add-on has recipes for. One window shows them all, so it can change while it is open.
+local OUR_SKILLS = { [171] = true, [185] = true } -- Alchemy, Cooking
+local function checkCraft()
+	C_Timer.After(0, function()
+		local frame = ProfessionsFrame
+		if not frame or not frame:IsShown() then return end
+		local info = C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
+		local line = info and info.professionID or 0
+		if line == 0 then return end -- not loaded yet, another event follows
+		if OUR_SKILLS[line] then return enter("craft", frame) end
+		if beside.craft then beside.craft:Hide() end
+		leave("craft")
+	end)
+end
+for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_DATA_SOURCE_CHANGED", "TRADE_SKILL_LIST_UPDATE" }) do ns.On(event, checkCraft) end
 
 -- Text to copy by hand
 function ns.ShowCopy(content)
