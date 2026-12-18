@@ -1,5 +1,5 @@
--- Mates find each other: everyone running the add-on tells the others what they can craft and
--- which version they have. On top, unless switched off, what is missing from their own list, so a mate
+-- Mates find each other: everyone running the add-on tells the others what they can craft, what they
+-- play, what their sim says and which version they have. On top, unless switched off, what is missing from their own list, so a mate
 -- can shop for them. Never gold or other items.
 -- Whispers do not always arrive in Forever, so guild, group and a hidden channel carry it;
 -- the last answer is kept, so a mate's recipes also count while they are offline.
@@ -58,8 +58,25 @@ function ns.NeedMessage()
 	return ("N:%s:%s"):format(ns.Me(), table.concat(list, ","))
 end
 
+-- S:name:spec:item x tenths of DPS,...: what this raider plays and what their own sim says each item brings, best first
+function ns.PlayMessage()
+	local me = ns.Me()
+	local spec, sim = ns.Char().spec, ns.SimFor(me)
+	if not spec then return nil end
+	local ids, dps = {}, sim and sim.dps or {}
+	for id, n in pairs(dps) do if n >= 0.1 then ids[#ids + 1] = id end end
+	table.sort(ids, function(a, b) if dps[a] ~= dps[b] then return dps[a] > dps[b] end return a < b end)
+	local text = ("S:%s:%s:"):format(me, spec)
+	for i, id in ipairs(ids) do
+		local more = (i > 1 and "," or "") .. ns.Base36(id) .. "x" .. math.floor(dps[id] * 10 + 0.5)
+		if #text + #more > 250 then break end
+		text = text .. more
+	end
+	return text
+end
+
 local NEED_DELAY = 20 -- buying twenty things in a row is one message
-local needSent, needWaits
+local needSent, playSent, needWaits
 local function shareNeed()
 	local text = ns.NeedMessage()
 	if text then
@@ -68,9 +85,18 @@ local function shareNeed()
 	end
 end
 
+local function sharePlay()
+	local text = ns.PlayMessage()
+	if text then
+		playSent = text
+		send(text)
+	end
+end
+
 function ns.ShareRecipes(kind)
 	lastSent = GetTime()
 	send(ns.KnownMessage(kind or "K"))
+	sharePlay()
 	shareNeed()
 end
 
@@ -114,6 +140,18 @@ function ns.OnMessage(prefix, text, _, sender)
 		local mate = db.mates[needy] or { items = {} }
 		db.mates[needy], mate.seen = mate, time()
 		arrived(mate, need)
+		return ns.Changed()
+	end
+	local who, spec, worth = text:match("^S:([^:|]+):(%u+):([%w,]*)$")
+	if who then
+		if #who > 60 or from:find(ns.Plain(who), 1, true) ~= 1 or not ns.Lists[spec] then return end
+		local mate = db.mates[who] or { items = {} }
+		db.mates[who], mate.seen, mate.spec, mate.dps = mate, time(), spec, {}
+		for part in worth:gmatch("[^,]+") do
+			local id, n = part:match("^(%w+)x(%d+)$")
+			id, n = id and tonumber(id, 36), tonumber(n)
+			if id and ns.TrackedItems()[id] and n < 10000 then mate.dps[id] = n / 10 end
+		end
 		return ns.Changed()
 	end
 	local kind, theirs, name, list = text:match("^([KQ]):([%d%.]+):([^:|]+):([%w,]*)$")
@@ -160,11 +198,12 @@ end
 
 function ns.StartSync()
 	ns.OnChange(function()
-		if needWaits or ns.NeedMessage() == needSent then return end
+		if needWaits or ns.NeedMessage() == needSent and ns.PlayMessage() == playSent then return end
 		needWaits = true
 		C_Timer.After(NEED_DELAY, function()
 			needWaits = false
 			if ns.NeedMessage() ~= needSent then shareNeed() end
+			if ns.PlayMessage() ~= playSent then sharePlay() end
 		end)
 	end)
 	C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)

@@ -288,6 +288,44 @@ end
 -- Shopping for a mate: what their add-on said is missing, bought, crafted and mailed by this character.
 -- What this character needs itself stays out of it.
 local MAILED_DAYS = 3
+-- Who needs what a recipe makes, most important first: this character, then the own raiders and mates, then
+-- everybody else with a list, then staying alive. Budget and ticks do not matter, a recipe is for good.
+-- returns { { rank, text, dps } }
+function ns.RecipeUse(id)
+	local uses, seen, own = {}, {}, ns.Char().spec
+	local function needs(spec)
+		for _, e in ipairs(ns.Lists[spec] or {}) do if e[1] == id then return true end end
+		for _, f in ipairs(ns.Flasks) do if f[1] == id then return (f.dps[spec] or 0) > 0 end end
+	end
+	local function add(rank, text, dps) uses[#uses + 1] = { rank = rank, text = text, dps = dps or 0 } end
+	local function simmed(name) return (ns.SimFor(name) or {}).dps end
+	local function addOne(rank, text, all)
+		local dps = all and all[id]
+		add(rank, text .. (dps and (", %+.1f DPS"):format(dps) or ""), dps)
+	end
+	if own and needs(own) then
+		addOne(1, "For you", simmed(me))
+		seen[own] = true
+	end
+	for _, people in ipairs({ db.chars, db.mates }) do
+		for name, p in pairs(people) do
+			if name ~= me and p.spec and needs(p.spec) then
+				addOne(2, "For " .. name, people == db.mates and p.dps or simmed(name))
+				seen[p.spec] = true
+			end
+		end
+	end
+	for spec, label in pairs(ns.SPEC_NAMES) do if not seen[spec] and needs(spec) then add(3, "For " .. label) end end
+	for _, f in ipairs(ns.Flasks) do if f[1] == id and f.health >= 1200 then add(4, "For tanks") end end
+	for _, e in ipairs(ns.Safe) do if e[1] == id then add(4, "For staying alive, any class") end end
+	for _, raid in ipairs(ns.Raids) do
+		for _, e in ipairs(ns.ByRaid[raid.key] or {}) do if e[1] == id then add(4, "For " .. raid.name .. ", any class") end end
+	end
+	table.sort(uses, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end if a.dps ~= b.dps then return a.dps > b.dps end return a.text < b.text end)
+	if #uses == 0 then add(5, "For nobody on these lists") end
+	return uses
+end
+
 function ns.MatePlan(name)
 	local mate, own = db.mates[name], ns.Plan()
 	if not (mate and mate.need) then return nil end
@@ -440,7 +478,7 @@ for _, event in ipairs({ "NEW_RECIPE_LEARNED", "TRADE_SKILL_LIST_UPDATE", "SKILL
 		ns.Changed()
 	end)
 end
-for _, event in ipairs({ "GET_ITEM_INFO_RECEIVED", "ZONE_CHANGED_NEW_AREA" }) do ns.On(event, ns.Changed) end
+for _, event in ipairs({ "GET_ITEM_INFO_RECEIVED", "ZONE_CHANGED_NEW_AREA", "MERCHANT_UPDATE", "CURRENCY_DISPLAY_UPDATE", "PLAYER_MONEY" }) do ns.On(event, ns.Changed) end
 ns.On("PLAYER_ENTERING_WORLD", function()
 	local raid = raidHere()
 	if raid then db.raid = raid.key end

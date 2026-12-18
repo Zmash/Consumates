@@ -29,6 +29,7 @@ ns.Lists = {
 		{ 9206, 6, 4 }, -- Elixir of Greater Strength
 		{ 12217, 12, 6 }, -- Dragonbreath Chili
 		{ 13934, 20, 16 }, -- Mightfish Steak
+		{ 250943, 10, 0 }, -- Major Frenzy Potion: 80 attack power, about 10 DPS
 		{ 8928, 8, 8 }, -- Instant Poison VI
 		{ 8985, 8, 8 }, -- Deadly Poison IV
 		{ 12643, 8, 8 }, -- Dense Weightstone, see ns.Stones
@@ -76,4 +77,5 @@ ns.Flasks = {
 
 -- class file name + talent tree with the most points -> list
 ns.TREES = { SHAMAN = { "Elemental", "Enhancement", "Restoration" }, ROGUE = { "Assassination", "Combat", "Subtlety" } }
+ns.SPEC_NAMES = { ENHANCEMENT = "Enhancement Shamans", RESTORATION = "Restoration Shamans", ROGUE = "Rogues" }
 ns.SPECS = { SHAMAN = { [2] = "ENHANCEMENT", [3] = "RESTORATION" }, ROGUE = { "ROGUE", "ROGUE", "ROGUE" } }

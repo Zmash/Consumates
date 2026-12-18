@@ -4,7 +4,7 @@ Raid consumables for WoW Forever: what you need, what you have, the cheapest way
 
 Needs EllesmereUI. Prices and auction house search need Auctionator (Midas also works for prices).
 
-Shopping for a mate: you both need Consumates and have to be online together once. Then pick them under "Shopping for". Their add-on tells yours what they are missing (it goes to everyone with Consumates; "Mates can shop for you" in the settings switches that off).
+Shopping for a mate: you both need Consumates and have to be online together once. Then pick them under "Shopping for". Their add-on tells yours what they are missing (it goes to everyone with Consumates; "Mates can shop for you" in the settings switches that off). Your spec, your recipes and what your sim says each item brings always go to them, so recipes can show who they are for.
 
 ## Companion (once per PC or Mac)
 

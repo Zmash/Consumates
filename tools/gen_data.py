@@ -10,7 +10,7 @@ db = {c["id"]: c for c in json.load(open(sys.argv[1], encoding="utf-8"))["consum
 FERALAS, CAMP = "Sheendra Tallgrass or Vivianna, Feralas", "Apothecary Durelle (Barrens) or Nina Surefire (Redridge)"
 PIX = "Pix Xizzix, Booty Bay"
 VENDORS = {6068: "Vendor-Tron 1000, Desolace", 13501: "Magnus Frostwake, Western Plaguelands (needs Spectral Essence from Scholomance)",
-           12239: "Ogg'marr or Helenia Olden, Dustwallow Marsh", 13948: FERALAS, 250369: CAMP, 250371: CAMP, 250377: CAMP, 13519: PIX, 13520: PIX, 13521: PIX}
+           12239: "Ogg'marr or Helenia Olden, Dustwallow Marsh", 13948: FERALAS, 250369: CAMP, 250371: CAMP, 250377: CAMP, 250987: CAMP, 13519: PIX, 13520: PIX, 13521: PIX}
 rec = {}
 for prof in ("Alchemy", "Cooking"):
     src = (CJ / f"{prof}.lua").read_text(encoding="utf-8")

@@ -556,7 +556,7 @@ partial class Engine {
         { 13454, new[] { "elixir", "greater_arcane_elixir" } }, { 9155, new[] { "elixir", "arcane_elixir" } },
         { 250341, new[] { "elixir", "greater_mageblood_elixir" } }, { 12217, new[] { "extra", "dragonbreath_chili" } },
         { 250067, new[] { "food", "bat_hachee" } }, { 13934, new[] { "food", "mightfish_steak" } },
-        { 3824, new[] { "mh_imbue", "shadow_oil" } }, { 12643, new[] { "mh_imbue", "dense_weightstone" } },
+        { 250943, new[] { "resource_pot potions", "major_frenzy_potion" } }, { 3824, new[] { "mh_imbue", "shadow_oil" } }, { 12643, new[] { "mh_imbue", "dense_weightstone" } },
         { 12404, new[] { "oh_imbue", "dense_sharpening_stone" } }, { 8928, new[] { "mh_weapon_imbue", "instant_poison_vi" } },
         { 8985, new[] { "oh_weapon_imbue", "deadly_poison_iv" } }, { 13444, new[] { "resource_pot potions", "major_mana_potion" } },
         { 20520, new[] { "conjured conjured_items", "dark_rune" } }, { 13512, new[] { "flask", "flask_of_supreme_power" } },

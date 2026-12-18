@@ -431,6 +431,23 @@ function pages.Orders(plan)
 	footer("", action, run, second, runSecond)
 end
 
+-- Making it against buying it
+local function craftOrBuy(id)
+	local cost, ah = ns.CraftCost(id, ns.Price), ns.Price(id)
+	local parts = {}
+	if cost then parts[1] = "Craft " .. ns.Money(cost) end
+	if ah then parts[#parts + 1] = "AH " .. ns.Money(ah) end
+	return table.concat(parts, ", "), cost and ah and cost < ah
+end
+
+local function worth(id, uses)
+	local all = {}
+	for _, u in ipairs(uses) do all[#all + 1] = u.text end
+	local prices = craftOrBuy(id)
+	if prices ~= "" then all[#all + 1] = prices .. " each" end
+	return table.concat(all, "\n")
+end
+
 function pages.Recipes(plan)
 	local skills, c = ns.Char().skills or {}, ns.Char()
 	if not (skills.Alchemy or skills.Cooking) then note("No Alchemy or Cooking on this character."); return footer("") end
@@ -444,13 +461,18 @@ function pages.Recipes(plan)
 			for _, r in ipairs(plan and plan.rows or {}) do if r.id == id and r.on then need = r.need end end
 			local ah, cost = ns.Price(id), ns.CraftCost(id, ns.Price)
 			local saves = ah and cost and (ah - cost) * need or 0
-			missing[#missing + 1] = { id = id, recipe = recipe, need = need, saves = saves }
+			missing[#missing + 1] = { id = id, recipe = recipe, need = need, saves = saves, uses = ns.RecipeUse(id) }
 		end
 	end
-	table.sort(missing, function(a, b) if a.saves ~= b.saves then return a.saves > b.saves end return a.id < b.id end)
+	table.sort(missing, function(a, b)
+		local x, z = a.uses[1], b.uses[1]
+		if x.rank ~= z.rank then return x.rank < z.rank end
+		if x.dps ~= z.dps then return x.dps > z.dps end
+		if a.saves ~= b.saves then return a.saves > b.saves end
+		return a.id < b.id
+	end)
 	local scrolls = {}
-	for i = 1, math.min(#missing, 12) do
-		local m = missing[i]
+	for _, m in ipairs(missing) do
 		local r = m.recipe
 		local scroll = r.scroll and ns.Price(r.scroll)
 		local atAH = scroll and not r.favor and not (r.price and r.price <= scroll) -- cheapest first
@@ -460,8 +482,8 @@ function pages.Recipes(plan)
 		local find = r.scroll and not r.favor and ns.Place() == "Auction House" and function() searchAll({ { id = r.scroll } }) end or nil
 		if find then ns.Name(r.scroll) end -- loads the name, the search goes by it
 		local skillShort = (skills[r.prof] or 0) < r.skill
-		itemLine(m.id, ns.Name(m.id), skillShort and "|cffffc46b" .. r.prof .. " " .. r.skill .. "|r" or "", source, find,
-			(m.saves > 0 and "Saves " .. ns.Money(m.saves) .. " per raid on the current list" or "No saving on the current list")
+		itemLine(m.id, ns.Name(m.id), skillShort and "|cffffc46b" .. r.prof .. " " .. r.skill .. "|r" or m.uses[1].dps > 0 and ("%+.1f DPS"):format(m.uses[1].dps) or "", source, find,
+			worth(m.id, m.uses) .. (m.saves > 0 and "\nSaves " .. ns.Money(m.saves) .. " per raid on the current list" or "")
 			.. (r.vendor and "\nSold by " .. r.vendor .. (r.reals and " for Tarnished Undermine Reals" or r.favor and "" or " for " .. ns.Money(r.price)) or "")
 			.. (find and "\nClick to search the recipe" or ""))
 	end
@@ -987,6 +1009,197 @@ local function updateStrip(plan)
 end
 
 -------------------------------------------------------------------------------
+-- Recipe bar: at a vendor, the recipes this character still misses. Each has its own button, nothing is bought by itself.
+-------------------------------------------------------------------------------
+local VROW = 52
+local ASKED = 3 -- seconds a pressed button rests, so a double click does not buy twice
+local bar, closed, asked = nil, false, {}
+
+local function findAtVendor(scroll)
+	for i = 1, GetMerchantNumItems() do if GetMerchantItemID(i) == scroll then return i end end
+end
+
+-- The vendor's own price: gold and up to three currencies or items, each with what this character has of it (nil: unknown)
+local function vendorCosts(index, info)
+	local costs = {}
+	if (info.price or 0) > 0 then costs[1] = { key = "gold", n = info.price, have = GetMoney(), show = ns.Money } end
+	for i = 1, GetMerchantItemCostInfo(index) or 0 do
+		local texture, value, link, currency = GetMerchantItemCostItem(index, i)
+		if value and value > 0 then
+			local have
+			if currency then
+				local c = link and C_CurrencyInfo.GetCurrencyInfoFromLink(link)
+				have = c and c.quantity
+			elseif link then have = C_Item.GetItemCount(link) end
+			costs[#costs + 1] = { key = currency or link or i, n = value, have = have,
+				show = function(n) return n .. (texture and " |T" .. texture .. ":14|t" or "") end }
+		end
+	end
+	return costs
+end
+
+local function shortOf(costs)
+	for _, c in ipairs(costs) do if c.have and c.have < c.n then return c.show(c.n - c.have) .. " short" end end
+end
+
+-- One line per currency: what is there, and how far it gets down the list
+local function budget(rows)
+	local purses, order = {}, {}
+	for _, row in ipairs(rows) do
+		for _, c in ipairs(not row.blocked and row.costs or {}) do
+			local p = purses[c.key]
+			if c.have and not p then
+				p = { have = c.have, show = c.show, sum = 0, fits = 0, left = c.have, n = 0 }
+				purses[c.key], order[#order + 1] = p, p
+			end
+			if p then
+				p.n, p.sum = p.n + 1, p.sum + c.n
+				if c.n <= p.left then p.fits, p.left = p.fits + 1, p.left - c.n end
+			end
+		end
+	end
+	local out = {}
+	for _, p in ipairs(order) do
+		out[#out + 1] = "You have " .. p.show(p.have) .. ", " .. (p.sum <= p.have and (p.n > 1 and "enough for all " .. p.n or "enough")
+			or (p.n > 1 and "enough for " .. p.fits .. " of " .. p.n .. ", " or "") .. p.show(p.sum - p.have) .. " short")
+	end
+	return out
+end
+
+local function vendorRecipes()
+	local c, rows = ns.Char(), {}
+	for i = 1, GetMerchantNumItems() do
+		local item = GetMerchantItemID(i)
+		for id, r in pairs(ns.Recipes) do
+			local rank = item and r.scroll == item and not c.recipes[id] and C_Item.GetItemCount(item, true) == 0 and c.skills and c.skills[r.prof]
+			local info = rank and C_MerchantFrame.GetItemInfo(i)
+			if info then
+				local costs, price = vendorCosts(i, info), {}
+				for _, c in ipairs(costs) do price[#price + 1] = c.show(c.n) end
+				local blocked = rank < r.skill and r.prof .. " " .. r.skill or info.numAvailable == 0 and "Sold out"
+					or info.isPurchasable == false and "Locked" or nil
+				rows[#rows + 1] = { id = id, scroll = item, price = table.concat(price, " "), costs = costs, uses = ns.RecipeUse(id),
+					blocked = blocked, why = blocked or shortOf(costs) }
+			end
+		end
+	end
+	table.sort(rows, function(a, b)
+		local x, z = a.uses[1], b.uses[1]
+		if x.rank ~= z.rank then return x.rank < z.rank end
+		if (a.why == nil) ~= (b.why == nil) then return a.why == nil end
+		if x.dps ~= z.dps then return x.dps > z.dps end
+		return a.id < b.id
+	end)
+	return rows
+end
+
+local function buyRecipe(row)
+	local index = findAtVendor(row.scroll) -- looked up again: the vendor's filter may have moved it
+	if not index or asked[row.scroll] then return end
+	asked[row.scroll] = true
+	C_Timer.After(ASKED, function()
+		asked[row.scroll] = nil
+		ns.Changed()
+	end)
+	BuyMerchantItem(index)
+	ns.Changed()
+end
+
+local function updateVendor()
+	local open = ns.Place() == "Vendor"
+	if not open then closed = false end
+	local rows = open and not closed and vendorRecipes() or {}
+	if #rows == 0 then
+		if bar then bar:Hide() end
+		return
+	end
+	if not bar then
+		bar = CreateFrame("Frame", "ConsumatesVendor", UIParent)
+		bar:SetWidth(W)
+		local at = ns.DB().vendorPoint
+		if at then bar:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1], at[2]) else bar:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", 8, 0) end
+		bar:SetFrameStrata("HIGH")
+		bar:SetClampedToScreen(true)
+		bar:EnableMouse(true)
+		bar:SetMovable(true)
+		bar:RegisterForDrag("LeftButton")
+		bar:SetScript("OnDragStart", bar.StartMoving)
+		bar:SetScript("OnDragStop", function(self)
+			self:StopMovingOrSizing()
+			local left, top = self:GetLeft(), self:GetTop()
+			self:ClearAllPoints()
+			self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+			ns.DB().vendorPoint = { left, top }
+		end)
+		panel(bar)
+		local title = text(bar, 13)
+		title:SetPoint("TOPLEFT", 8, -8)
+		title:SetText("Recipes you are missing")
+		local x = CreateFrame("Button", nil, bar)
+		x:SetSize(12, 12)
+		x:SetPoint("TOPRIGHT", -8, -9)
+		x:SetHitRectInsets(-8, -8, -8, -8)
+		x:SetNormalTexture(CLOSE)
+		x:SetScript("OnClick", function() closed = true; bar:Hide() end)
+		bar.rows, bar.budget = {}, text(bar, 11)
+		bar.budget:SetPoint("BOTTOMLEFT", 8, 8)
+	end
+	for i, row in ipairs(rows) do
+		local b = bar.rows[i]
+		if not b then
+			b = CreateFrame("Frame", nil, bar)
+			b:SetSize(W, VROW)
+			b:SetPoint("TOPLEFT", 0, -30 - (i - 1) * VROW)
+			b:EnableMouse(true)
+			b.icon = b:CreateTexture(nil, "ARTWORK")
+			b.icon:SetSize(26, 26)
+			b.icon:SetPoint("LEFT", 8, 0)
+			b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			b.name, b.use, b.note = text(b), text(b, 11), text(b, 11, DIM)
+			b.name:SetPoint("TOPLEFT", 42, -4)
+			b.use:SetPoint("TOPLEFT", 42, -19)
+			b.note:SetPoint("TOPLEFT", 42, -33)
+			b.price = text(b, 12, nil, "RIGHT")
+			b.price:SetPoint("RIGHT", -70, 0)
+			b.buy = button(b)
+			b.buy:SetSize(54, 22)
+			b.buy:SetPoint("RIGHT", -8, 0)
+			b.buy.bg = fillBg(b.buy, accent())
+			b.buy.label:SetText("Buy")
+			b.buy.label:SetTextColor(0.09, 0.06, 0.04)
+			b.buy.label:SetShadowOffset(0, 0)
+			b:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+				GameTooltip:SetItemByID(self.row.scroll)
+				GameTooltip:AddLine(worth(self.row.id, self.row.uses), accent())
+				GameTooltip:Show()
+			end)
+			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			bar.rows[i] = b
+		end
+		b.row = row
+		b.icon:SetTexture(C_Item.GetItemIconByID(row.id))
+		b.name:SetText(ns.Name(row.id))
+		b.use:SetText(row.uses[1].text)
+		b.use:SetTextColor(unpack(row.uses[1].rank <= 2 and GREEN or DIM))
+		local prices, cheaper = craftOrBuy(row.id)
+		b.note:SetText(row.why or prices)
+		b.note:SetTextColor(unpack(row.why and AMBER or cheaper and GREEN or DIM))
+		b.price:SetText(row.price)
+		local can = not row.why and not asked[row.scroll]
+		b.buy:SetEnabled(can)
+		b.buy:SetAlpha(can and 1 or 0.35)
+		b.buy.run = function() buyRecipe(row) end
+		b:Show()
+	end
+	for i = #rows + 1, #bar.rows do bar.rows[i]:Hide() end
+	local purse = budget(rows)
+	bar.budget:SetText(table.concat(purse, "\n"))
+	bar:SetHeight(34 + #rows * VROW + (#purse > 0 and 10 + #purse * 14 or 0))
+	bar:Show()
+end
+
+-------------------------------------------------------------------------------
 -- Start
 -------------------------------------------------------------------------------
 function ns.Start()
@@ -1007,6 +1220,7 @@ function ns.Start()
 		local plan = ns.Plan()
 		launcher.text = plan and ("%d/%d stocked"):format(plan.stats.stocked, plan.stats.total) or ADDON
 		updateStrip(plan)
+		updateVendor()
 		refresh()
 	end)
 	ns.StartSync()

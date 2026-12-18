@@ -171,7 +171,7 @@ L = client(RAIDER)
 E, X = L.eval, L.execute
 assert E("ns.Me()") == "Rook Marsh" and E("ns.Target()") == "Rook Marsh"
 assert E("ns.Char().sim") == "SIM1;Rook Marsh;ROGUE;Orc;60;51-52-53;head=10187:0:12724,main_hand=647:8487:12723;" + ",".join(f"{a}:{b}:{c}" for a, b, c in
-    [(13452, 6, 4), (9206, 6, 4), (12217, 12, 6), (13934, 20, 16), (8928, 8, 8), (8985, 8, 8), (12404, 8, 8), (13446, 5, 5)]), E("ns.Char().sim")
+    [(13452, 6, 4), (9206, 6, 4), (12217, 12, 6), (13934, 20, 16), (250943, 10, 0), (8928, 8, 8), (8985, 8, 8), (12404, 8, 8), (13446, 5, 5)]), E("ns.Char().sim")
 X("SlashCmdList.CONSUMATES()")
 for page in ("Shopping", "Orders", "Recipes", "Sim", "Options", "Shopping"):
     X(f"ns.Toggle('{page}')")
@@ -275,7 +275,7 @@ assert R.eval("next(ns.DB().mates)") is None, "a stranger cannot speak for a mat
 R.globals().ns.OnMessage("Consumates", hello, "CHANNEL", "Brew Smith-PvE")
 assert R.eval("ns.DB().mates['Brew Smith'].items[274275]") is True
 R.execute("Run(10)")
-assert R.eval("sent[#sent - 1]").startswith("K:") and R.eval("sent[#sent]").startswith("N:Rook Marsh:"), "a question is answered"
+assert R.eval("sent[#sent - 2]").startswith("K:") and R.eval("sent[#sent - 1]") .startswith("S:Rook Marsh:" + R.eval("ns.Char().spec") + ":") and R.eval("sent[#sent]").startswith("N:Rook Marsh:"), "a question is answered"
 assert ("Order", "Brew Smith") in kinds(R)
 R.execute("ns.Toggle('Orders') ConsumatesWindow.foot.second.run()")
 assert R.eval("ConsumatesCopy.box.text").startswith("CRAFT for Rook Marsh\n1x Flask") or "Mongoose" in R.eval("ConsumatesCopy.box.text")
@@ -384,6 +384,47 @@ def weapons(main, off):
     return K.eval("(function() local n = {} for _, r in ipairs(ns.Plan().rows) do n[r.id] = r.need end return n[12404], n[12643] end)()")
 assert (weapons(15, 7), weapons(4, 7), weapons(4, 13)) == ((16, None), (8, 8), (None, 16))
 assert ",12643:16:16" in K.eval("ns.Char().sim") and "12404" not in K.eval("ns.Char().sim")
+# a vendor with recipes: only missing ones, what this character needs first, each with its own button
+V = client('{ "Rook", "Marsh", class = "SHAMAN", level = 60, spec = 2 }')
+V.execute("""STOCK = { 250381, 250369, 250377, 13501, 13519, 250371 } LOCKED, FAVOR, orders = {}, 500, {}
+MerchantFrame = CreateFrame('Frame')
+GetMerchantNumItems = function() return #STOCK end
+GetMerchantItemID = function(i) return STOCK[i] end
+GetMoney = function() return 10000 end
+GetMerchantItemCostInfo = function(i) return STOCK[i] == 13501 and 0 or 1 end
+GetMerchantItemCostItem = function(i) return nil, 120, 'favor', "Merchant's Favor" end
+C_CurrencyInfo = { GetCurrencyInfoFromLink = function() return { quantity = FAVOR } end }
+C_MerchantFrame = { GetItemInfo = function(i) return { price = STOCK[i] == 13501 and 30000 or 0, stackCount = 1, numAvailable = -1, isPurchasable = not LOCKED[STOCK[i]] } end }
+BuyMerchantItem = function(i, n) assert(n == nil) orders[#orders + 1] = STOCK[i] end
+ns.Char().recipes = { [250335] = true } ns.Char().skills = { Alchemy = 299 }
+function rows() local t = {} for _, b in ipairs(ConsumatesVendor.rows) do if b.shown then t[#t + 1] = b.row.scroll .. ':' .. (b.row.why or 'ok') end end return table.concat(t, ' ') end
+LOCKED[250369] = true Fire('MERCHANT_SHOW') Run(1)""")
+assert V.eval("rows()").split()[0] == "250377:ok", V.eval("rows()")
+use = lambda i: V.eval(f"(function() local t = {{}} for _, u in ipairs(ns.RecipeUse({i})) do t[#t + 1] = u.text end return table.concat(t, '; ') end)()")
+assert use(250341) == "For you; For Restoration Shamans" and use(250333) == "For Restoration Shamans" and use(250335) == "For staying alive, any class", use(250341)
+V.execute("ns.Char().profile = 'Cheap' ConsumatesSim = { ['Rook Marsh|ENHANCEMENT'] = { dps = { [250341] = 1.4 } } }")
+assert use(250341).startswith("For you, +1.4 DPS"), "a recipe is for good, whatever the budget says today"
+V.eval("ns").OnMessage("Consumates", "S:Fen Harrow:ROGUE:", "CHANNEL", "Fen Harrow"); V.eval("ns").OnMessage("Consumates", "S:Some One:ROGUE:", "CHANNEL", "Fen Harrow")
+assert use(250943) == "For Fen Harrow", "the vendor has one for rogues too"
+V.eval("ns").OnMessage("Consumates", f"S:Fen Harrow:ROGUE:{V.eval('ns.Base36(250943)')}x105,zzzx3,1x99999,x", "CHANNEL", "Fen Harrow")
+assert use(250943) == "For Fen Harrow, +10.5 DPS" and V.eval("(function() local n = 0 for _ in pairs(ns.DB().mates['Fen Harrow'].dps) do n = n + 1 end return n end)()") == 1, use(250943)
+V.eval("ns").OnMessage("Consumates", "S:Fen Harrow:ROGUE:", "CHANNEL", "Fen Harrow")
+V.execute("KEEP = ConsumatesSim ConsumatesSim = { ['Rook Marsh|ENHANCEMENT'] = { dps = {} } } for i = 1, 40 do ConsumatesSim['Rook Marsh|ENHANCEMENT'].dps[250000 + i] = i end ConsumatesSim['Rook Marsh|ENHANCEMENT'].dps[13454] = -3")
+play = V.eval("ns.PlayMessage()"); assert 230 < len(play) <= 250 and play.startswith("S:Rook Marsh:ENHANCEMENT:" + V.eval("ns.Base36(250040)") + "x400,"), play
+V.execute("ConsumatesSim = KEEP")
+assert use(13934) == "For Fen Harrow" and "For Fen Harrow" in use(13452), use(13452)
+V.execute("ns.Toggle('Recipes') Run(1)")
+assert sorted(V.eval("rows()").split()[1:]) == sorted(["13501:" + V.eval("ns.Money(20000)"), "short", "13519:Alchemy", "300", "250369:Locked"]), V.eval("rows()")
+assert V.eval("ConsumatesVendor.rows[1].price.text").startswith("120")
+V.execute("local b = ConsumatesVendor.rows[1].buy table.remove(STOCK, 1) b.scripts.OnClick(b) b.scripts.OnClick(b)")
+assert V.eval("#orders") == 1 and V.eval("orders[1]") == 250377, "one purchase, also after the list moved"
+V.execute("bags[0] = { { 250377, 1 } } Fire('BAG_UPDATE_DELAYED') Run(1)"); assert "250377" not in V.eval("rows()"), "bought"
+V.execute("FAVOR = 10 LOCKED = {} bags[0] = {} Fire('BAG_UPDATE_DELAYED') Run(5)"); assert "250377:110 short" in V.eval("rows()")
+V.execute("FAVOR = 300 STOCK = { 250369, 250371, 250377 } ns.Char().recipes = {} ns.Changed() Run(1)")
+assert V.eval("ConsumatesVendor.budget.text") == "You have 300, enough for 2 of 3, 60 short" and V.eval("rows()").count(":ok") == 3, V.eval("ConsumatesVendor.budget.text")
+V.execute("FAVOR = 360 ns.Changed() Run(1)"); assert V.eval("ConsumatesVendor.budget.text") == "You have 360, enough for all 3"
+V.execute("STOCK = { 13501 } ns.Changed() Run(1)"); assert V.eval("ConsumatesVendor.budget.text == 'You have ' .. ns.Money(10000) .. ', ' .. ns.Money(20000) .. ' short'")
+V.execute("Fire('MERCHANT_CLOSED') Run(1)"); assert V.eval("ConsumatesVendor.shown") is False and V.eval("#orders") == 1
 # a low character without any raider
 N = client(BANK)
 N.execute("ns.Toggle() ns.Toggle('Orders') ns.Toggle('Options') ns.Toggle('Recipes') ns.Toggle('Sim')")
