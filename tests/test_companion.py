@@ -138,18 +138,21 @@ try:
     assert "Companion updated" not in run(own), "and then it is done"
 
     # stat weights: only with StormScore, once per gear
-    fake(data / f"wowsimcli-1.0.63{EXE}", """grep -q '(strength=40)' "$3" && d=120 || d=100; printf '{"raidMetrics":{"dps":{"avg":%s' $d""",
-         'class P { static void Main(string[] a) { var t = System.IO.File.ReadAllText(a[2]); System.Console.Write("{\\"raidMetrics\\":{\\"dps\\":{\\"avg\\":" + (t.Contains("(strength=40)") ? 120 : 100)); } }')
+    fake(data / f"wowsimcli-1.0.63{EXE}", """grep -q '(strength=40)' "$3" && d=120 || d=100; grep -q elemental_sharpening_stone "$3" && { grep -q dense_ "$3" && d=0 || d=111; }; printf '{"raidMetrics":{"dps":{"avg":%s' $d""",
+         'class P { static void Main(string[] a) { var t = System.IO.File.ReadAllText(a[2]); System.Console.Write("{\\"raidMetrics\\":{\\"dps\\":{\\"avg\\":" + (t.Contains("(strength=40)") ? 120 : t.Contains("elemental_sharpening_stone") ? t.Contains("dense_") ? 0 : 111 : 100)); } }')
     saved = game / "WTF/Account/X/SavedVariables"; saved.mkdir(parents=True)
-    (saved / "Consumates.lua").write_text('["sim"] = "SIM1;A B;ENHANCEMENT;Orc;60;1-2-3;head=1:0:0;13452:6:4",\n["sim"] = "SIM1;C D;ROGUE;Orc;60;1-2-3;head=1:0:0;13452:6:4",')
+    (saved / "Consumates.lua").write_text('["sim"] = "SIM1;A B;ENHANCEMENT;Orc;60;1-2-3;head=1:0:0;13452:6:4,12404:8:8,18262:0:0",\n["sim"] = "SIM1;C D;ROGUE;Orc;60;1-2-3;head=1:0:0;13452:6:4",')
     settings("", 1)
     values = lambda: (addons / "Consumates_Sim/Data.lua").read_text(encoding="utf-8")
     run(); assert values().count("export") == 2 and "weights" not in values()
+    assert "[18262] = 11.0" in values() and "[12404] = 0.0" in values(), "simmed in the place of the stone: " + values()
     install("StormScore", "x")
     out = run(); assert out.count("Stat weights") == 1 and "Simming" not in out, out
     assert values().count("weights = { dps = 100.0, Strength = 0.5000, Agility = 0.0000") == 1 and values().count("export") == 2, values()
     assert "Stat weights" not in run(), "nothing changed, nothing simmed"
 
+    data_lua = addons / "Consumates_Sim/Data.lua"; data_lua.write_text(re.sub(r", \[18262\] = [\d.]+", "", values()), encoding="utf-8")
+    out = run(); assert out.count("Simming") == 1 and "[18262] = 11.0" in values(), "an older companion's values lack the oils"
     # a newer sim: only one that can read our rotations, then everything is simmed again
     SIM = ("wowsimcli_darwin_arm64.zip" if ARM else "wowsimcli_darwin_amd64.zip") if MAC else "wowsimcli_windows_amd64.zip"
     def simrelease(version, works):

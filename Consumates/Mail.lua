@@ -38,8 +38,9 @@ end
 -- Filling the form
 -------------------------------------------------------------------------------
 local function bagStacks(wanted)
-	local stacks = {}
-	for bag = 0, NUM_BAG_SLOTS or 4 do
+	local stacks, places = {}, { Enum.BagIndex.ReagentBag } -- NUM_BAG_SLOTS leaves the reagent bag out
+	for bag = 0, NUM_BAG_SLOTS or 4 do places[#places + 1] = bag end
+	for _, bag in ipairs(places) do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			if info and wanted[info.itemID] and not info.isLocked and not info.isBound then

@@ -11,7 +11,8 @@ ns.Raids = {
 	{ key = "onyxia", name = "Onyxia's Lair" },
 }
 
--- { item, normal, cheap }; flasks are picked by ns.PickFlask
+-- { item, normal, cheap }; flasks are picked by ns.PickFlask. swap: only one of these is worn at a time, ns.PickSwap takes the
+-- best value; the first the weapon can take is the one until the companion has simmed them all.
 ns.Lists = {
 	ENHANCEMENT = {
 		{ 13452, 6, 4 }, -- Elixir of the Mongoose
@@ -21,7 +22,11 @@ ns.Lists = {
 		{ 250341, 4, 0 }, -- Greater Mageblood Elixir
 		{ 12217, 12, 6 }, -- Dragonbreath Chili
 		{ 250067, 20, 16 }, -- Bat Hachee: 20 intellect, about twice the DPS of 20 strength
-		{ 3824, 8, 8 }, -- Shadow Oil
+		{ 12404, 8, 8, swap = "imbue" }, -- Dense Sharpening Stone, see ns.Stones
+		{ 12643, 8, 8, swap = "imbue" }, -- Dense Weightstone
+		{ 3824, 8, 8, swap = "imbue" }, -- Shadow Oil
+		{ 20750, 8, 8, swap = "imbue" }, -- Wizard Oil
+		{ 18262, 8, 8, swap = "imbue" }, -- Elemental Sharpening Stone
 		{ 13444, 10, 10 }, -- Major Mana Potion
 		{ 20520, 10, 10 }, -- Dark Rune
 	},

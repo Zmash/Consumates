@@ -557,6 +557,7 @@ partial class Engine {
         { 250341, new[] { "elixir", "greater_mageblood_elixir" } }, { 12217, new[] { "extra", "dragonbreath_chili" } },
         { 250067, new[] { "food", "bat_hachee" } }, { 13934, new[] { "food", "mightfish_steak" } },
         { 250943, new[] { "resource_pot potions", "major_frenzy_potion" } }, { 3824, new[] { "mh_imbue", "shadow_oil" } }, { 12643, new[] { "mh_imbue", "dense_weightstone" } },
+        { 20750, new[] { "mh_imbue", "wizard_oil" } }, { 18262, new[] { "mh_imbue", "elemental_sharpening_stone" } },
         { 12404, new[] { "oh_imbue", "dense_sharpening_stone" } }, { 8928, new[] { "mh_weapon_imbue", "instant_poison_vi" } },
         { 8985, new[] { "oh_weapon_imbue", "deadly_poison_iv" } }, { 13444, new[] { "resource_pot potions", "major_mana_potion" } },
         { 20520, new[] { "conjured conjured_items", "dark_rune" } }, { 13512, new[] { "flask", "flask_of_supreme_power" } },
@@ -569,10 +570,12 @@ partial class Engine {
 
     bool sameStone; // both weapons take the same stone, else weightstone in the main hand and sharpening stone in the other
 
+    string[] Slots(int id) { return (sameStone && (id == 12404 || id == 12643) ? "mh_imbue oh_imbue" : Items[id][0]).Split(' '); }
+
     double Sim(string template, IEnumerable<int> ids, string bonus = "", string exe = null) {
         var slots = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var id in ids.Where(Items.ContainsKey))
-            foreach (var slot in (sameStone && (id == 12404 || id == 12643) ? "mh_imbue oh_imbue" : Items[id][0]).Split(' ')) slots[slot] = slots.ContainsKey(slot) ? slots[slot] + ", " + Items[id][1] : Items[id][1];
+            foreach (var slot in Slots(id)) slots[slot] = slots.ContainsKey(slot) ? slots[slot] + ", " + Items[id][1] : Items[id][1];
         File.WriteAllText(Data + "/run.siml", template.Replace("{{bonus}}", bonus).Replace("{{consumables}}", string.Join("\n", slots.Select(s => "  " + s.Key + " " + s.Value))), Utf8);
         using (var p = Process.Start(Quiet(exe ?? SimFile(SimVersion), "sim --infile \"" + Data + "/run.siml\""))) {
             var errors = new StringBuilder();
@@ -619,6 +622,11 @@ partial class Engine {
         Log("Simming " + x[1] + " (" + x[2] + ")");
         var dps = new SortedDictionary<int, double>();
         double bare = Sim(template, new int[0]), full = Sim(template, normal), less = Sim(template, cheap), best = 0;
+        // 0:0 stands in for the item of the list that takes the same place, as one weapon oil for another
+        foreach (var id in list.Where(e => e[1] == 0 && e[2] == 0 && Items.ContainsKey(e[0])).Select(e => e[0])) {
+            var others = normal.Where(i => !Items.ContainsKey(i) || !Slots(i).Intersect(Slots(id)).Any()).ToList();
+            dps[id] = Sim(template, others.Concat(new[] { id })) - Sim(template, others);
+        }
         // an item is worth what the full list loses without it
         foreach (var id in normal.Where(Items.ContainsKey)) dps[id] = full - Sim(template, normal.Where(i => i != id));
         foreach (var id in cheap.Where(i => Items.ContainsKey(i) && !normal.Contains(i))) dps[id] = less - Sim(template, cheap.Where(i => i != id));
@@ -721,7 +729,8 @@ partial class Engine {
                 string known;
                 lock (results) results.TryGetValue(key, out known);
                 if (skipped.Contains(export)) continue;
-                var line = !all && known != null && known.Contains("export = \"" + export + "\", version = \"" + SimVersion + "\"") ? known : null;
+                var line = !all && known != null && known.Contains("export = \"" + export + "\", version = \"" + SimVersion + "\"")
+                    && x[7].Split(',').Select(e => int.Parse(e.Split(':')[0])).All(id => !Items.ContainsKey(id) || known.Contains("[" + id + "] = ")) ? known : null; // else an older companion left items out
                 if (line != null && (line.Contains("weights = ") || !WantsWeights(x[2]))) continue;
                 try {
                     if (line == null) {

@@ -28,15 +28,38 @@ function ns.PickFlask(spec, raid, focus, price, sim, total)
 	return best and best.id
 end
 
+-- What a raid of an item costs in gold, nil without a price. Per four hours: a shorter raid needs less but gains for less long.
+local function raidGold(id, amount, price)
+	local p = price(id)
+	return p and p * amount / 10000
+end
+
+-- Of items that exclude each other, the one with the most DPS left after a point off for every gold it costs
+local GOLD_PER_DPS = 1
+function ns.PickSwap(list, group, cheap, stones, price, sim)
+	local first, best, most
+	for _, e in ipairs(list) do
+		local amount = e.swap == group and ns.Amount(e[1], cheap and e[3] or e[2], stones) or 0
+		if amount > 0 then
+			first = first or e
+			local gold = raidGold(e[1], amount, price)
+			local net = sim and sim[first[1]] and sim[e[1]] and gold and sim[e[1]] - gold / GOLD_PER_DPS
+			if net and (not best or net > most) then best, most = e, net end
+		end
+	end
+	return best or first
+end
+
 -- opts: spec, raid, profile ("Normal"/"Cheap"), focus ("Damage"/"Safe"), hours, off = { [key] = bool }, price, sim, total, stones, camp = { ids }
--- returns { { id, need, key, on } }; key is the item id, or "flask"
+-- returns { { id, need, key, on, off, weak } }; key is the item id, "flask" or a swap group. off: whether it is off until clicked,
+-- weak: because the sim says it brings next to nothing for its price: the gold it costs a raid
 function ns.BuildList(opts)
 	local rows, off = {}, opts.off or {}
 	local cheap = opts.profile == "Cheap"
-	local function add(id, need, key, offByDefault)
+	local function add(id, need, key, offByDefault, weak)
 		local isOff = off[key]
 		if isOff == nil then isOff = offByDefault or false end
-		rows[#rows + 1] = { id = id, need = need, key = key, on = not isOff }
+		rows[#rows + 1] = { id = id, need = need, key = key, on = not isOff, off = offByDefault or false, weak = weak }
 	end
 	local flask = ns.PickFlask(opts.spec, opts.raid, opts.focus, opts.price, opts.sim, opts.total)
 	if flask then add(flask, math.ceil(opts.hours / 2), "flask", cheap) end
@@ -44,9 +67,12 @@ function ns.BuildList(opts)
 	local function addAll(list)
 		for _, e in ipairs(list or {}) do
 			local amount = ns.Amount(e[1], cheap and e[3] or e[2], opts.stones)
+			if e.swap and e ~= ns.PickSwap(list, e.swap, cheap, opts.stones, opts.price, opts.sim) then amount = 0 end
 			if amount > 0 and not listed[e[1]] then
 				listed[e[1]] = true
-				add(e[1], math.max(1, math.ceil(amount * opts.hours / 4)), e[1])
+				local dps, gold = opts.sim and opts.sim[e[1]], raidGold(e[1], amount, opts.price)
+				local weak = dps and gold and dps < (opts.total and opts.total * CLOSE_SHARE or CLOSE) and dps < gold / GOLD_PER_DPS
+				add(e[1], math.max(1, math.ceil(amount * opts.hours / 4)), e.swap or e[1], weak or false, weak and gold or nil)
 			end
 		end
 	end

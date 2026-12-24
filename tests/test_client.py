@@ -19,6 +19,9 @@ W.__index = function(self, key)
 	if type(key) == "string" and key:match("^%u") then return function() end end
 end
 function W:SetScript(n, f) self.scripts[n] = f end
+function W:HookScript(n, f) local old = self.scripts[n] self.scripts[n] = old and function(...) old(...) f(...) end or f end
+function W:SetToplevel(on) self.toplevel = on end
+function W:Raise() self.raised = (self.raised or 0) + 1 end
 function W:GetScript(n) return self.scripts[n] end
 function W:Show() self.shown = true end
 function W:Hide() self.shown = false end
@@ -33,6 +36,9 @@ function W:SetPoint(...) self.point = { ... } end
 function W:GetTop() return 700 end
 function W:GetCenter() return 400, 300 end
 function W:GetLeft() return 100 end
+function W:GetRight() return 900 end
+function W:GetHeight() return self.height or 200 end
+function W:GetEffectiveScale() return 1 end
 function W:GetVerticalScroll() return 30 end
 function W:RegisterEvent(e) self.events[e] = true end
 function W:SetWidth(w) assert(w == w and w > 0, "bad width") end
@@ -67,11 +73,11 @@ hooksecurefunc = function(n, f) local old = _G[n] _G[n] = function(...) old(...)
 InCombatLockdown = function() return COMBAT or false end
 StaticPopupDialogs = {}
 StaticPopup_Show = function(n) assert(StaticPopupDialogs[n]) popups = (popups or 0) + 1 end
-Enum = { BagIndex = { Bank = -1, CharacterBankTab_1 = 6, BankBag_1 = 5, Backpack = 0 } }
+Enum = { BagIndex = { Bank = -1, CharacterBankTab_1 = 6, BankBag_1 = 5, Backpack = 0, ReagentBag = 7 } }
 NUM_BAG_SLOTS, ATTACHMENTS_MAX_SEND, ATTACHMENTS_MAX_RECEIVE = 4, 12, 16
 -- items: bags[bag][slot] = { id, n }
 bags, SLOTS = {}, 20
-for b = -1, 6 do bags[b] = {} end
+for b = -1, 7 do bags[b] = {} end
 C_Container = {
 	GetContainerNumSlots = function() return SLOTS end,
 	GetContainerNumFreeSlots = function() return 5, 0 end,
@@ -88,7 +94,7 @@ GetCursorInfo = function() return cursor end
 local function count(from, to, id) local n = 0 for b = from, to do for _, i in pairs(bags[b]) do if i[1] == id then n = n + i[2] end end end return n end
 C_Item = { GetItemInfoInstant = function(link) local id = tonumber(tostring(link):match("item:(%d+)")) return id, "", "", "", 1, WEAPON and WEAPON[id] and 2 or id == 647 and 2 or 4, WEAPON and WEAPON[id] or 8 end,
 	GetItemInfo = function(id) return NAMES[id] or ("Item " .. id) end, GetItemIconByID = function(id) return id end, RequestLoadItemDataByID = function() end,
-	GetItemCount = function(id, bank) return count(0, 4, id) + (bank and count(-1, -1, id) + count(5, 6, id) or 0) end }
+	GetItemCount = function(id, bank) return count(0, 4, id) + count(7, 7, id) + (bank and count(-1, -1, id) + count(5, 6, id) or 0) end }
 NAMES = { [13452] = "Elixir of the Mongoose", [274275] = "Flask of Natural Precision" }
 -- mail
 mail, inbox, SendMailFrame, SendMailNameEditBox, SendMailSubjectEditBox, MailEditBox = {}, {}, new(), new(), new(), new()
@@ -97,7 +103,7 @@ GetSendMailItem = function(i) return mail[i] and NAMES[mail[i][1]] or mail[i] an
 SendMail = function() end
 function ClickSend() -- what the player does
 	local m = { to = SendMailNameEditBox.text, subject = SendMailSubjectEditBox.text, body = MailEditBox.text, items = {} }
-	for _, i in ipairs(mail) do m.items[#m.items + 1] = { i[1], i[2] } for b = 0, 4 do for s, j in pairs(bags[b]) do if j == i then bags[b][s] = nil end end end end
+	for _, i in ipairs(mail) do m.items[#m.items + 1] = { i[1], i[2] } for b = 0, 7 do for s, j in pairs(bags[b]) do if j == i then bags[b][s] = nil end end end end
 	SendMail(m.to, m.subject, m.body) mail, MailEditBox.text = {}, nil
 	Fire("MAIL_SEND_SUCCESS") return m
 end
@@ -241,13 +247,24 @@ X("""AuctionHouseFrame = CreateFrame('Frame') function AuctionHouseFrame:HookScr
 function House(open) AuctionHouseFrame.shown = open if open then Fire('AUCTION_HOUSE_SHOW') else AuctionHouseFrame.scripts.OnHide() Fire('AUCTION_HOUSE_CLOSED') end Run(1) end
 keepPoint = ns.DB().point ns.DB().point = { 'TOPLEFT', 'BOTTOMLEFT', 11, 22 } ConsumatesWindow:Hide() House(true)""")
 assert not E("ConsumatesWindow:IsShown()") and E("ConsumatesButton_house ~= nil"), "only an icon unless switched on"
-X("ConsumatesButton_house.scripts.OnClick()"); assert E("ConsumatesWindow:IsShown()") and E("ConsumatesWindow.point[4]") == 11, "never moved here: where it always is"
-X("ConsumatesWindow.scripts.OnDragStop(ConsumatesWindow)"); assert E("ns.DB().housePoint[3]") == 100 and E("ns.DB().point[3]") == 11
+X("ConsumatesButton_house.scripts.OnClick()"); assert E("ConsumatesWindow:IsShown() and ConsumatesWindow.point[2] == ZmashAuctionDock.bar and ZmashAuctionDock.bar.point[4] == 4"), "beside the auction house"
+X("ConsumatesWindow.scripts.OnDragStart(ConsumatesWindow) ConsumatesWindow.scripts.OnDragStop(ConsumatesWindow)")
+assert E("ns.DB().auctionDock.x") == -800 and E("ns.DB().point[3]") == 11 and E("ConsumatesWindow.point[2] == ZmashAuctionDock.bar"), "its own place stays"
 X("House(false)"); assert not E("ConsumatesWindow:IsShown()"), "opened there, closed with it"
-X("ns.Toggle('Shopping') House(true)"); assert E("ConsumatesWindow.point[4]") == 100
+X("ns.Toggle('Shopping') House(true)"); assert E("ConsumatesWindow.point[2] == ZmashAuctionDock.bar and ZmashAuctionDock.bar.point[4] == -800")
 X("House(false)"); assert E("ConsumatesWindow:IsShown()") and E("ConsumatesWindow.point[4]") == 11, "opened before: stays, back in its place"
 X("ConsumatesWindow:Hide() ns.DB().set.house = true House(true)"); assert E("ConsumatesWindow:IsShown()")
-X("House(false)"); assert not E("ConsumatesWindow:IsShown()")
+assert E("ConsumatesStrip.shown") is not True, "the city strip would say the same again"
+# another tab of the shared place: the list gives way, comes back with its tab and closes with the auction house
+X("""local other = CreateFrame('Frame') other:Hide()
+ZmashAuctionDock:Add({ key = 'x', order = 9, label = 'X', frame = function() return other end, db = function() return {} end, open = function() other:Show() ZmashAuctionDock:Take('x') end })
+House(false) House(true) TAB = function(i) local b = ZmashAuctionDock.buttons[i] b.scripts.OnClick(b) Run(1) end TAB(2)""")
+assert not E("ConsumatesWindow:IsShown()") and E("ConsumatesStrip.shown") is not True
+X("TAB(1)"); assert E("ConsumatesWindow:IsShown()")
+X("House(false) table.remove(ZmashAuctionDock.tabs)"); assert not E("ConsumatesWindow:IsShown()")
+for other in ("HerbRun", "Consumates", "StormScore"):  # one file, three copies
+    copy = A.parent.parent / other / other / "AuctionDock.lua"
+    assert not copy.exists() or copy.read_bytes() == (A / "AuctionDock.lua").read_bytes(), "AuctionDock.lua differs in " + other
 # the same on the profession window, for professions with recipes of ours
 X("""ns.DB().set.house = false ProfessionsFrame = CreateFrame('Frame') function ProfessionsFrame:HookScript(n, f) self.scripts[n] = f end
 C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionID = LINE } end
@@ -402,7 +419,7 @@ sent_to = lambda: K.eval("(function() for _, g in ipairs(ns.MatePlan('Brew Smith
 assert need_of(9206) == 6 and sent_to() is None
 K.execute("bags[0] = { { 9206, 6 } } Fire('BAG_UPDATE_DELAYED') Run(1)")
 assert sent_to() is None, "my own elixirs stay mine"
-K.execute("bags[0] = { { 9206, 6 }, { 9206, 4 } } Fire('BAG_UPDATE_DELAYED') SendMailFrame.shown = true Fire('MAIL_SHOW') Run(1)")
+K.execute("bags[0] = { { 9206, 6 } } bags[7] = { { 9206, 4 } } Fire('BAG_UPDATE_DELAYED') SendMailFrame.shown = true Fire('MAIL_SHOW') Run(1)")
 assert sent_to() == (9206, 4, 1)
 K.execute("ConsumatesWindow.foot.main.run() Run(5) m = ClickSend() Fire('BAG_UPDATE_DELAYED') Run(1)")
 assert K.eval("m.to") == "Brew Smith" and K.eval("m.items[1][2]") == 4 and K.eval("ns.DB().mates['Brew Smith'].mail[9206]") == 4
@@ -419,6 +436,13 @@ def weapons(main, off):
     return K.eval("(function() local n = {} for _, r in ipairs(ns.Plan().rows) do n[r.id] = r.need end return n[12404], n[12643] end)()")
 assert (weapons(15, 7), weapons(4, 7), weapons(4, 13)) == ((16, None), (8, 8), (None, 16))
 assert ",12643:16:16" in K.eval("ns.Char().sim") and "12404" not in K.eval("ns.Char().sim")
+# an oil takes the stone's place in the sim; a second click leaves nothing behind; old leftovers go once
+SH = client(SMITH)
+assert ',12404:8:8,3824:0:0,20750:0:0,18262:0:0' in SH.eval('ns.Char().sim') and '12643' not in SH.eval('ns.Char().sim'), SH.eval('ns.Char().sim')
+SH.execute("ns.Toggle('Shopping') for _, b in ipairs(ConsumatesWindow.slots) do if b.item == 13452 then slot = b end end slot.scripts.OnClick(slot)"); assert SH.eval('ns.Char().off.Normal[13452]') is True
+SH.execute('slot.scripts.OnClick(slot)'); assert SH.eval('ns.Char().off.Normal[13452] == nil')
+SH.execute("ns.DB().worth = nil ns.Char().off.Normal = { [12217] = false, [13452] = true, flask = false, [279967] = false } Fire('PLAYER_LOGIN')")
+assert SH.eval('(function() local o = ns.Char().off.Normal return o[12217] == nil and o[13452] and o.flask == false and o[279967] == false end)()')
 # with the profession window open a click on something to craft shows its recipe
 C = client(SMITH)
 C.execute("""ns.Char().recipes[13452] = true PRICES[13452] = 9000000 Fire('TRADE_SKILL_SHOW') ns.Toggle('Shopping') Run(1)
@@ -440,7 +464,7 @@ assert F.eval("ns.KnownMessage('K')").endswith(":") and F.eval("ns.Base36(279967
 F.execute("ns.DB().set.learn = true ns.Toggle('Recipes') Run(1) ns.Plan()")
 # one craft makes two Shadow Oils: the list says how often to craft
 O = client('{ "Rook", "Marsh", class = "SHAMAN", level = 60, spec = 2, alchemy = 300 }')
-O.execute("ns.Char().recipes[3824] = true PRICES[3824], PRICES[3818], PRICES[3369] = 900000, 100, 100 ns.Toggle('Shopping') Run(1)")
+O.execute("ns.SimFor = function() return { dps = { [12404] = 1, [3824] = 5000 }, Normal = 800 } end ns.Char().recipes[3824] = true PRICES[3824], PRICES[3818], PRICES[3369] = 900000, 100, 100 ns.Toggle('Shopping') Run(1)")
 assert O.eval("(function() for _, f in ipairs(allframes()) do if f.item == 3824 and f.shown ~= false and f.mid and f.mid.text ~= '' then return f.left.text, f.mid.text end end end)()")[1] == "craft 4x"
 # a group of its own in Baganator's bags
 G = client(RAIDER)
@@ -488,6 +512,24 @@ assert V.eval("ConsumatesVendor.budget.text") == "You have 300, enough for 2 of 
 V.execute("FAVOR = 360 ns.Changed() Run(1)"); assert V.eval("ConsumatesVendor.budget.text") == "You have 360, enough for all 3"
 V.execute("STOCK = { 13501 } ns.Changed() Run(1)"); assert V.eval("ConsumatesVendor.budget.text == 'You have ' .. ns.Money(10000) .. ', ' .. ns.Money(20000) .. ' short'")
 V.execute("MerchantFrame:Hide() Fire('MERCHANT_CLOSED') Run(1)"); assert V.eval("ConsumatesVendor.shown") is False and V.eval("#orders") == 1
+# overlapping windows: each one comes to the front when opened and when clicked
+V.execute("ns.Toggle('Shopping')")
+for name in ("ConsumatesWindow", "ConsumatesVendor"):
+    V.execute(f"was = {name}.raised {name}.scripts.OnShow({name})"); assert V.eval(f"{name}.toplevel and {name}.raised == was + 1"), name
+# what HerbRun may not sell: this shaman makes Mongoose and Natural Precision
+K = client(SMITH)
+K.execute("ns.DB().raid = 'hyjal' keep, uses = ConsumatesAPI.Keep(1)")
+flask, need = K.eval("ns.Plan().rows[1].id"), K.eval("ns.Plan().rows[1].need")
+assert flask == 13512 and need == 2, "nobody here can brew it, its herbs are kept all the same"
+assert K.eval("keep[13463]") == 40 and K.eval("keep[13468]") == 2 and K.eval("keep[13466]") == 12 and K.eval("keep[13465]") == 12 + 12, "flask and Mongoose"
+assert K.eval("keep[248821] == nil and keep[8846] == nil"), "no other flask, nothing for a recipe nobody has"
+K.execute("bags[0] = { { 13512, 1 }, { 13463, 50 } } bags[-1] = { { 13463, 15 } } Fire('BANKFRAME_OPENED') Run(1) keep, uses, stored = ConsumatesAPI.Keep(2)")
+assert K.eval("stored[13463] == ns.Char().bank[13463] and stored[13463] > 0")
+assert K.eval("keep[13463]") == 3 * 20 - K.eval("ns.Char().bank[13463] or 0"), "less the finished flask and what the bank has"
+assert K.eval("uses[13463][1].id == 13512 and uses[13463][1].n == 3 and uses[13463][1].mats == 60")
+K.execute("PRICES[13452] = 100 keep = ConsumatesAPI.Keep(1)"); assert K.eval("keep[13466]") is None, "cheaper to buy than its herbs bring"
+K.execute("keep = ConsumatesAPI.Keep(0)"); assert K.eval("next(keep)") is None
+assert client(BANK).eval("ConsumatesAPI.Keep(4)") is None
 # a low character without any raider
 N = client(BANK)
 N.execute("ns.Toggle() ns.Toggle('Orders') ns.Toggle('Options') ns.Toggle('Recipes') ns.Toggle('Sim')")

@@ -24,7 +24,7 @@ local SETTINGS = {
 local RAIDS, HOURS = {}, {}
 for i, raid in ipairs(ns.Raids) do RAIDS[i] = { raid.key, raid.name } end
 for i = 2, 5 do HOURS[i - 1] = { i, i .. " hours" } end
-local BUDGET = { { "Normal", "Everything", "All that helps, flask included" }, { "Cheap", "Save gold", "No flask, cheaper and fewer elixirs" } }
+local BUDGET = { { "Normal", "Everything", "All that is worth its price, flask included" }, { "Cheap", "Save gold", "No flask, cheaper and fewer elixirs" } }
 local GOAL = { { "Damage", "Most damage", "The flask with the most DPS" }, { "Safe", "Survive", "Health flask, Fortitude and healing potions" } }
 local GOAL_HEALER = { { "Damage", "Most healing", "The flask for healing" }, GOAL[2] }
 local GRID, SLOT = 8, 38 -- icons per row, width of one with its gap
@@ -67,6 +67,13 @@ end
 local function panel(frame)
 	fillBg(frame, 0.069, 0.058, 0.047, 0.97)
 	EUI.MakeBorder(frame, 1, 1, 1, 0.15)
+end
+
+-- In front when opened or clicked; without it the contents of overlapping windows mix
+local function toFront(frame)
+	frame:SetToplevel(true)
+	frame:Raise()
+	frame:HookScript("OnShow", frame.Raise)
 end
 
 function ns.Money(copper)
@@ -723,8 +730,8 @@ local function buyers()
 	return items
 end
 
--- Beside the auction house and the profession window the list has a place of its own
-local SPOTS = { house = "housePoint", craft = "craftPoint" }
+-- Beside the profession window the list has a place of its own; at the auction house AuctionDock.lua holds it
+local SPOTS = { craft = "craftPoint" }
 local spot, opener -- where the list is now, and which of the two opened it
 local function moveToSpot()
 	local db = ns.DB()
@@ -738,11 +745,12 @@ local function createWindow()
 	win:SetSize(W, 200)
 	moveToSpot()
 	win:SetFrameStrata("HIGH")
+	toFront(win)
 	win:SetClampedToScreen(true)
 	win:SetMovable(true)
 	win:EnableMouse(true)
 	win:RegisterForDrag("LeftButton")
-	win:SetScript("OnDragStart", win.StartMoving)
+	win:SetScript("OnDragStart", function(self) if not ZmashAuctionDock:Drag(self) then self:StartMoving() end end)
 	-- Held at its top left corner: however long a page is, title and tabs stay under the mouse
 	function win:Pin()
 		local left, top = self:GetLeft(), self:GetTop()
@@ -752,8 +760,10 @@ local function createWindow()
 		ns.DB()[spot and SPOTS[spot] or "point"] = { "TOPLEFT", "BOTTOMLEFT", left, top }
 	end
 	win:SetScript("OnDragStop", function(self)
-		self:StopMovingOrSizing()
-		self:Pin()
+		if not ZmashAuctionDock:Drop(self) then
+			self:StopMovingOrSizing()
+			self:Pin()
+		end
 		refresh()
 	end)
 	panel(win)
@@ -841,8 +851,9 @@ local function createWindow()
 		b.count = EUI.MakeFont(b, 11, "OUTLINE", 1, 1, 1)
 		b.count:SetPoint("BOTTOMRIGHT", -2, 4)
 		b:SetScript("OnClick", function(self)
-			local c = win.shown.char
-			c.off[c.profile][self.row.key] = self.row.on
+			local c, off = win.shown.char, nil
+			if self.row.on ~= self.row.off then off = self.row.on end -- back to what the add-on would do: nothing to remember
+			c.off[c.profile][self.row.key] = off
 			if ns.Camp[self.row.id] then for _, off in pairs(c.off) do off[self.row.key] = self.row.on end end -- whatever the budget
 			ns.Changed()
 			refresh()
@@ -851,6 +862,7 @@ local function createWindow()
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 			GameTooltip:SetItemByID(self.item)
 			if self.dps then GameTooltip:AddLine(("+%.1f DPS with your gear"):format(self.dps), 0.37, 0.83, 0.54) end
+			if self.row.weak then GameTooltip:AddLine(("Not worth %.1f gold a raid"):format(self.row.weak), 1, 0.77, 0.42) end
 			GameTooltip:AddLine(self.row.on and "Click to leave it out" or "Click to add it", accent())
 			GameTooltip:Show()
 		end)
@@ -937,6 +949,8 @@ function ns.Toggle(page)
 	if win:IsShown() and not page then return win:Hide() end
 	tab = page or "Shopping"
 	win:Show()
+	win:Raise() -- already open, but maybe behind another window
+	if not ZmashAuctionDock:Take("buy") then moveToSpot() end
 	refresh()
 end
 
@@ -972,12 +986,17 @@ local function enter(kind, frame)
 	b:Show()
 	if isOpen[kind] then return end -- closed by hand it stays closed
 	isOpen[kind], spot = true, kind
-	if win then moveToSpot() end
+	if win and not (win:IsShown() and ZmashAuctionDock:Take("buy")) then moveToSpot() end
 	if ns.DB().set[kind] and not (win and win:IsShown()) then
+		if kind == "house" then return ZmashAuctionDock:Offer("buy") end
 		ns.Toggle()
 		opener = kind
 	end
 end
+ZmashAuctionDock:Add({ key = "buy", order = 2, label = "Buy", frame = function() return win end, db = ns.DB, open = function()
+	ns.Toggle("Shopping")
+	opener = "house"
+end })
 
 ns.On("AUCTION_HOUSE_SHOW", function()
 	C_Timer.After(0, function() -- the game may load its window after this event
@@ -1050,7 +1069,9 @@ local function updateStrip(plan)
 		end
 	end
 	placing = placing and win:IsShown() and tab == "Options"
-	local show = placing or inCity and ns.DB().set.city and not dismissed and #rows > 0 and not (win and win:IsShown()) and not InCombatLockdown()
+	-- at the auction house the list has its tab: the strip would only say the same again
+	local docked = isOpen.house and (ns.DB().set.house or ZmashAuctionDock.current)
+	local show = placing or not docked and inCity and ns.DB().set.city and not dismissed and #rows > 0 and not (win and win:IsShown()) and not InCombatLockdown()
 	if not show then
 		if strip then strip:Hide() end
 		return
@@ -1250,6 +1271,7 @@ local function updateVendor()
 		local at = ns.DB().vendorPoint
 		if at then bar:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1], at[2]) else bar:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", 8, 0) end
 		bar:SetFrameStrata("HIGH")
+		toFront(bar)
 		bar:SetClampedToScreen(true)
 		bar:EnableMouse(true)
 		bar:SetMovable(true)

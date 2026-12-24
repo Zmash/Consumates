@@ -5,6 +5,12 @@ class Change {
     public Change(string version, string title, string text, string key = null) { Version = version; Title = title; Text = text; Key = key; }
 
     public static readonly Change[] Log = {
+        new Change("0.4.10", "The list follows the sim", "Weapon oils and stones are compared with your gear and prices, the best value is listed. What brings next to nothing for its gold is off, a click brings it back."),
+        new Change("0.4.9", "HerbRun shows your bank", "Tells HerbRun how many herbs lie in your bank, so its sell list can say so."),
+        new Change("0.4.8", "Mails from the reagent bag", "Materials in your reagent bag now go into the mail to your mates too. Before, they were overlooked."),
+        new Change("0.4.7", "One window at the auction house", "The list stays beside the auction house and moves with it. With HerbRun or StormScore they share the place, a tab each."),
+        new Change("0.4.6", "Tells HerbRun what to keep", "HerbRun sells the herbs you farmed at the auction house and holds back what your next raids need."),
+        new Change("0.4.5", "Windows no longer mix", "The window you open or click comes to the front. Overlapping windows no longer show through each other."),
         new Change("0.4.4", "Takes from the bank", "Open your bank and what your list needs moves to your bags. Can be switched off in the add-on's settings."),
         new Change("0.4.4", "Raid Consumables in your bags", "With Baganator, what you use in raids gets a group of its own next to your equipment sets."),
         new Change("0.4.4", "Opens the recipe", "With your profession window open, a click on something to craft shows its recipe there, ready for Create All."),

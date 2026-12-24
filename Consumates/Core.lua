@@ -149,10 +149,14 @@ function ns.SimExport(spec)
 	end
 	if #gear == 0 then return nil end
 	table.sort(gear)
-	local list = {}
+	local list, worn = {}, {}
 	for _, e in ipairs(ns.Lists[spec]) do
 		local normal, cheap = ns.Amount(e[1], e[2], db.chars[me].stones), ns.Amount(e[1], e[3], db.chars[me].stones)
-		if normal + cheap > 0 then list[#list + 1] = e[1] .. ":" .. normal .. ":" .. cheap end
+		if normal + cheap > 0 then
+			if e.swap and worn[e.swap] then normal, cheap = 0, 0 end -- simmed in the place of the first one
+			worn[e.swap or 0] = true
+			list[#list + 1] = e[1] .. ":" .. normal .. ":" .. cheap
+		end
 	end
 	return table.concat({ "SIM1", me, spec, race, UnitLevel("player"), ok and talents or "",
 		table.concat(gear, ","), table.concat(list, ",") }, ";")
@@ -363,6 +367,44 @@ function ns.MatePlan(name)
 	return { target = name, mate = mate, char = c, raid = ns.Raid(), focus = "Damage", rows = rows, groups = groups, orders = orders, stats = stats }
 end
 
+-- What to hold back of the materials in this character's bags so that the raider can do that many raids, as { [id] = n }, and
+-- what for: { [id] = { { id, n, mats } } }. Only what this account or a mate can make, but always the flask: anybody will brew
+-- it from your herbs. Not when the finished item costs less than its materials bring, after the auction house's 5 %.
+-- Nil without a raider. HerbRun sells the rest. Third: what bank, mail and other characters hold of it, already taken off.
+function ns.Keep(nights)
+	local plan = me and ns.Plan()
+	if not plan then return nil end
+	local crafters, sent, keep, uses = ns.Crafters(), ns.SentItems(plan.target), {}, {}
+	local stored = {}
+	local function makes(id) for _, c in pairs(crafters) do if c.items[id] then return true end end end
+	for _, row in ipairs(plan.rows) do
+		local recipe = ns.Recipes[row.id]
+		if row.on and recipe and (row.key == "flask" or makes(row.id)) then
+			local miss = row.need * nights - (sent[row.id] or 0)
+			for _, c in pairs(db.chars) do miss = miss - ns.Have(c, row.id) end
+			local ah, craft = ns.Price(row.id), ns.CraftCost(row.id, ns.Price)
+			if miss > 0 and not (ah and craft and ah < craft * 0.95) then
+				for _, m in ipairs(recipe.mats) do
+					local n = m[2] * math.ceil(miss / recipe.makes)
+					keep[m[1]] = (keep[m[1]] or 0) + n
+					uses[m[1]] = uses[m[1]] or {}
+					table.insert(uses[m[1]], { id = row.id, n = miss, mats = n })
+				end
+			end
+		end
+	end
+	for id, n in pairs(keep) do
+		stored[id] = 0
+		for name, c in pairs(db.chars) do
+			stored[id] = stored[id] + (c.bank[id] or 0) + (c.mail[id] or 0) + (name ~= me and c.bags[id] or 0)
+		end
+		keep[id] = math.max(0, n - stored[id])
+	end
+	for id, n in pairs(ns.Reserved()) do keep[id] = (keep[id] or 0) + n end -- a mate's, in my bags
+	return keep, uses, stored
+end
+ConsumatesAPI = { Keep = ns.Keep }
+
 -- One rebuild for a burst of events
 local queued, listeners = false, {}
 function ns.OnChange(fn) listeners[#listeners + 1] = fn end
@@ -434,6 +476,14 @@ local function login()
 	db = ConsumatesDB
 	for _, key in ipairs({ "chars", "mates", "orders", "sent", "set", "minimap" }) do db[key] = db[key] or {} end
 	for key, value in pairs(ns.DEFAULTS) do if db.set[key] == nil then db.set[key] = value end end
+	if not db.worth then -- until 0.4.9 a click off and on again left a false behind, now that means: keep it although it is not worth it
+		for _, c in pairs(db.chars) do
+			for _, off in pairs(c.off or {}) do
+				for key, value in pairs(off) do if value == false and type(key) == "number" and not ns.Camp[key] then off[key] = nil end end
+			end
+		end
+		db.worth = true
+	end
 	me = ns.FullName()
 	if not me then return false end
 	db.chars[me] = db.chars[me] or { bags = {}, bank = {}, mail = {}, recipes = {}, pulls = {}, focus = {},

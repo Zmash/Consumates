@@ -29,6 +29,16 @@ assert E("flask('ROGUE',3)") == 13512 and E("flask('RESTORATION',1)") == 13511
 assert E("ns.PickFlask('ROGUE', ns.Raids[1], 'Damage', price, {[13512]=40})") == 13512, "own sim values win"
 X = "ns.PickFlask('ROGUE', ns.Raids[2], 'Damage', function(id) return ({[274273]=30,[274274]=10,[13512]=1})[id] end, {[274273]=8,[274274]=7,[13512]=4}, %s)"
 assert E(X % "400") == 274274 and E(X % "100") == 274273 and E(X % "2000") == 13512, "close in DPS: the cheaper one"
+# only one weapon oil or stone: the best value once simmed, the first the weapon takes before that
+W = "(function(s, stones, p) for _, r in ipairs(ns.BuildList({ spec='ENHANCEMENT', raid=ns.Raids[1], profile='Normal', focus='Damage', hours=4, total=800, stones=stones, sim=s, price=function(id) return p and p[id] or P[id] end })) do if r.key == 'imbue' then return r.id end end end)(%s)"
+SIMMED, AXE = "{[12404]=5.7,[3824]=4.1,[20750]=6.4,[18262]=10.8}", "{[12404]=1,[12643]=0}"
+assert E(W % f"nil,{AXE}") == 12404 and E(W % "nil,{[12404]=0,[12643]=1}") == 12643 and E(W % f"{{[3824]=3.3}},{AXE}") == 12404, "values from before the change do not count"
+assert E(W % f"{SIMMED},{AXE},{{[12404]=609,[3824]=3270,[20750]=3868,[18262]=23970}}") == 12404, "19 gold for five more DPS is too much"
+assert E(W % f"{SIMMED},{AXE},{{[12404]=609,[3824]=3270,[20750]=3868,[18262]=3000}}") == 18262, "cheap enough"
+# next to nothing for its gold: off, but a click brings it back
+weak = lambda dps, price, off="{}": E(f"(function() for _, r in ipairs(ns.BuildList({{ spec='ENHANCEMENT', raid=ns.Raids[1], profile='Normal', focus='Damage', hours=3, total=800, off={off}, sim={{[12217]={dps}}}, price=function() return {price} end }})) do if r.id == 12217 then return r.on, r.off end end end)()")
+assert weak(2.4, 3140) == (False, True) and weak(2.4, 3140, "{[12217]=false}") == (True, True), "3.8 gold for 2.4 DPS"
+assert weak(2.4, 1000) == (True, False) and weak(9, 30000) == (True, False) and weak(2.4, "nil") == (True, False), "cheap, strong or without a price: stays"
 # lists
 assert E("list('ROGUE',1)[1].on") is True and E("list('ROGUE',1,'Cheap')[1].on") is False
 assert E("list('ROGUE',1,'Cheap',nil,{flask=false})[1].on") is True, "the flask can be switched on in Cheap"
