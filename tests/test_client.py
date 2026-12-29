@@ -62,7 +62,7 @@ end
 C_Timer = { After = function(s, fn) timers[#timers + 1] = { at = clock + s, fn = fn } end }
 UIParent, GameTooltip, UISpecialFrames, SlashCmdList, ChatFontNormal = new(), new(), {}, {}, {}
 COGS = "cogs"
-EllesmereUI = { COGS_ICON = COGS, AttachSmoothScrollbar = function() return function() end, function(v) scrolled = v end end, ShowContextMenu = function(_, items, opts) assert(opts.below) menu = items end, MakeFont = function() return new() end, MakeBorder = function() end, GetAccentColor = function() return 0.9, 0.6, 0.5 end,
+EllesmereUI = { MakeUnlockElement = function(o) return o end, RegisterUnlockElements = function(_, l) MOVER = l[1] end, RegisterUnlockModeListener = function(_, _, f) UNLOCK = f end, COGS_ICON = COGS, AttachSmoothScrollbar = function() return function() end, function(v) scrolled = v end end, ShowContextMenu = function(_, items, opts) assert(opts.below) menu = items end, MakeFont = function() return new() end, MakeBorder = function() end, GetAccentColor = function() return 0.9, 0.6, 0.5 end,
 	ForeverSpecGroupTalents = function(group) if group == 1 and ME.spec then return { lead = ME.spec } end end,
 	ForeverTalentTrees = function() return 1, 2, { { nodes = 1 }, { nodes = 2 }, { nodes = 3 } } end,
 	TalentTreeGrid = function(_, n) return { a = { row = 1, col = 2, info = { activeRank = n } }, b = { row = 1, col = 1, info = { activeRank = 5 } }, c = { row = 2, col = 1, info = { activeRank = 0 } } } end }
@@ -126,7 +126,12 @@ C_TradeSkillUI = { GetRecipeInfo = function() end, CraftRecipe = function(id, n)
 GetInventoryItemLink = function(_, i) if i == 16 then return "|Hitem:647:8487::::::55:1489:::3:1:12723:1:28:5251|h[x]|h" elseif i == 1 then return "|cnIQ2:|Hitem:10187::::::::55:1489:::1:12724|h" end end
 C_AddOns = { GetAddOnMetadata = function() return VERSION or "0.1.0" end, LoadAddOn = function(n) assert(n == "Consumates_SimLive") loaded = (loaded or 0) + 1 if LIVE then ConsumatesSim = LIVE end end }
 -- places
-C_Map = { GetAreaInfo = function(id) return "Area " .. id end }
+C_Map = { GetAreaInfo = function(id) return "Area " .. id end, GetBestMapForUnit = function() return MAP end, GetMapInfo = function(id) return { name = "Map " .. id } end,
+	GetPlayerMapPosition = function(map) if map == MAP and AT then return { GetXY = function() return AT[1], AT[2] end } end end,
+	SetUserWaypoint = function(p) assert(not COMBAT) pin = p end, GetUserWaypoint = function() return pin end, ClearUserWaypoint = function() pin = nil end }
+UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { uiMapID = map, position = { x = x, y = y } } end }
+UnitFactionGroup = function() return "Horde" end
+tContains = function(t, v) for _, x in ipairs(t) do if x == v then return true end end return false end
 GetRealZoneText = function() return ZONE or "Durotar" end
 GetInstanceInfo = function() return RAID or "Kalimdor", RAID and "raid" or "none" end
 GetNumGroupMembers = function() return 10 end
@@ -215,7 +220,14 @@ assert re.fullmatch(r"\d+ missing", E("tips[1]")) and "Auction House" in E("tips
 # the strip can be dragged, and shown from the settings to place it, outside of a city too
 X("ConsumatesStrip.scripts.OnDragStop(ConsumatesStrip)")
 assert [E(f"ConsumatesStrip.point[{i}]") for i in (1, 3, 4, 5)] == ["TOP", "BOTTOMLEFT", 400, 700] and E("ns.DB().stripPoint[1]") == 400
-X("ZONE = nil Fire('ZONE_CHANGED_NEW_AREA') ns.Toggle('Options') Run(1)")
+# EllesmereUI's Unlock Mode: shown while it is open, outside of a city too; the place is kept at the middle of the top edge
+X("ZONE = nil Fire('ZONE_CHANGED_NEW_AREA') Run(1) UNLOCK(true) Run(1)")
+assert E("ConsumatesStrip.shown") is True and E("ConsumatesStrip.label.text") == "City reminder"
+X("ns.DB().stripPoint = nil MOVER.savePos('k', 'CENTER', 'CENTER', 1, 2) P = MOVER.loadPos()")
+assert (E("P.point"), E("P.relPoint"), E("P.x"), E("P.y")) == ("TOP", "BOTTOMLEFT", 400, 700)
+X("UNLOCK(false) Run(1)")
+assert E("ConsumatesStrip.shown") is False
+X("ns.Toggle('Options') Run(1)")
 assert E("ConsumatesStrip.shown") is False
 MOVE = "for _, f in ipairs(allframes()) do if f.run and f.left and (f.left.text or ''):find('^Move the city') then f.run() break end end Run(1)"
 X(MOVE); assert E("ConsumatesStrip.shown") is True and "Drag me" in E("ConsumatesStrip.label.text")
@@ -288,10 +300,15 @@ X("DEAD = 8 for i = 1, 10 do Fire('ENCOUNTER_START') Fire('PLAYER_DEAD') Fire('E
 assert E("ns.SuggestSafe(ns.Char(), 'hyjal')")[0] is False, "a wipe is not an early death"
 # reminders, the player's own entry stays
 X("_EABR_AceDB = { profile = { forever = { customConsumables = { { itemID = 13452 }, { itemID = 5 } } } } } ns.ApplyReminder(true) list = _EABR_AceDB.profile.forever.customConsumables")
-assert E("list[1].itemID") == 13452 and E("list[1].buffSpellID") is None and E("#list") == 6, E("#list")
+assert E("list[1].itemID") == 13452 and E("list[1].buffSpellID") is None and E("#list") == 5, E("#list")
 assert E("list[3].itemID") == 274275 and E("list[3].buffSpellID") == 1293742 and E("list[3].instance") == "raid"
 X("ns.ApplyReminder(false)")
 assert E("#list") == 2
+# food stays with EllesmereUI's own Well Fed: its use spell is only up while eating
+X("keepPlan = ns.Plan ns.Plan = function() return { target = ns.Me(), rows = { { id = 250067, on = true }, { id = 13934, on = true }, { id = 249870, on = true }, { id = 12217, on = true } } } end")
+X("table.insert(list, { itemID = 250067, buffSpellID = 1248400, instance = 'raid' }) ns.ApplyReminder(true)")
+assert E("#list") == 3 and E("list[3].itemID") == 12217, E("#list")
+X("ns.ApplyReminder(false) ns.Plan = keepPlan")
 
 # the bank character of the same account: sees what the raider needs and mails it over
 X("bags[0][1] = { 13452, 1 } bags[-1][1] = { 9206, 2 } Fire('BANKFRAME_OPENED') Run(1) Fire('BANKFRAME_CLOSED')")
@@ -530,6 +547,45 @@ assert K.eval("uses[13463][1].id == 13512 and uses[13463][1].n == 3 and uses[134
 K.execute("PRICES[13452] = 100 keep = ConsumatesAPI.Keep(1)"); assert K.eval("keep[13466]") is None, "cheaper to buy than its herbs bring"
 K.execute("keep = ConsumatesAPI.Keep(0)"); assert K.eval("next(keep)") is None
 assert client(BANK).eval("ConsumatesAPI.Keep(4)") is None
+# Ankhs: always 5, first in the strip and by name, not simmed and not for mates
+K = client(SMITH)
+row = "(function() for _, r in ipairs(ns.Plan().rows) do if r.id == 17030 then return r.need end end end)()"
+K.execute("ns.Char().hours = 2 ns.Char().profile = 'Cheap' ns.DB().raid = 'onyxia'"); assert K.eval(row) == 5, "whatever the raid"
+K.execute("bags[0] = { { 17030, 2 } } NAMES[17030] = 'Ankh' ZONE = 'Area 1637' Fire('BAG_UPDATE_DELAYED') Fire('ZONE_CHANGED_NEW_AREA') Run(1)")
+assert K.eval("ConsumatesStrip.shown and ConsumatesStrip.icons[1].row.id") == 17030 and K.eval("ConsumatesStrip.label.text").startswith("|cffffc46b3 Ankh missing|r, "), K.eval("ConsumatesStrip.label.text")
+assert "17030" not in K.eval("ns.Char().sim") and K.eval("(function() for _, m in ipairs(ns.Plan().stats.missing) do if m.id == 17030 then return 1 end end end)()") is None
+assert K.eval("(function() for _, g in ipairs(ns.Plan().groups) do for _, r in ipairs(g.rows) do if r.id == 17030 then return g.kind .. r.n .. ':' .. r.cost end end end end)()") == "Vendor3:6000"
+K.execute("bags[0] = { { 17030, 5 } } Fire('BAG_UPDATE_DELAYED') Run(1)"); assert "Ankh" not in K.eval("ConsumatesStrip.label.text"), "enough"
+K.execute("bags[0] = {} bags[6] = { { 17030, 5 } } ns.DB().set.bank = false Fire('BANKFRAME_OPENED') Run(1)")
+assert K.eval("ConsumatesStrip.label.text").startswith("|cffffc46b5 Ankh missing|r"), "in the bank they do not help"
+assert client(RAIDER).eval(row) is None, "shamans only"
+# the way to the vendors: the order, one item with a click, the next one after buying, never someone else's pin
+R = client(SMITH); Q = R.eval
+def stops(ids, x, y, city=1454): return [v[3] for v in Q(f"(ns.VendorStops({{{ids}}}, ns.Vendors[{city}], {x}, {y}))").values()]
+assert stops("17030", .45, .56) == ["Horthus"] and stops("17030", .46, .41) == ["Magenius"], "the nearest"
+assert stops("3371, 8925, 18256", .5, .8) == ["Shimra"], "one vendor for all of it"
+assert stops("17030, 8925", .56, .33) == ["Kor'geld", "Magenius"] and stops("17030, 8925", .45, .57)[0] == "Horthus", "in the order of the way"
+for city in Q("ns.Vendors"):
+    assert len(stops("3371, 3372, 8925, 18256, 159, 2320, 4470, 17030", .5, .5, city)) >= 2, city
+assert Q("select(2, ns.VendorStops({ 1 }, ns.Vendors[1454], 0, 0))[1]") == 1
+R.execute("""NAMES[17030], NAMES[8925], NAMES[3371] = 'Ankh', 'Crystal Vial', 'Empty Vial'
+WANT = { 17030, 8925 } PLAN = function() local rows = {} for _, id in ipairs(WANT) do rows[#rows + 1] = { id = id } end return { groups = { { kind = 'Vendor', rows = rows } } } end
+MAP = 1 ns.StartRoute(WANT, PLAN)"""); assert Q("pin") is None and "capital" in Q("printed[#printed]")
+R.execute("MAP, AT = 1454, { .56, .33 } ns.StartRoute({ 17030, 8925 }, PLAN) Run(1)")
+assert Q("pin.position.x") == 0.5605 and "Kor'geld, Alchemy Supplies (Crystal Vial)" in Q("printed[#printed]"), Q("printed[#printed]")
+R.execute("COMBAT = true WANT = { 17030 } AT = { .56, .34 } ns.Changed() Run(1)"); assert Q("pin.position.x") == 0.5605
+R.execute("COMBAT = false ns.Changed() Run(1)"); assert "Reagents Vendor (Ankh)" in Q("printed[#printed]") and Q("pin.position.x") < 0.47
+R.execute("WANT = {} ns.Changed() Run(1)"); assert Q("pin") is None and Q("ns.NextVendor()") is None and "last vendor" in Q("printed[#printed]")
+R.execute("WANT = { 17030 } ns.StartRoute({ 17030 }, PLAN) pin = UiMapPoint.CreateFromCoordinates(1454, .1, .1) ns.StopRoute() Run(1)"); assert Q("pin.position.x") == 0.1
+# in the window: who sells it, a click on the item, the button; the auction house keeps its own
+R.execute("pin = nil ns.Toggle('Shopping') Run(1)")
+LINE = "(function() for _, f in ipairs(allframes()) do if f.item == 17030 and f.run and f.left and f.shown ~= false then return f end end end)()"
+assert "Sold by" in Q(LINE + ".tip") and "Reagents Vendor in Map 1454" in Q(LINE + ".tip") and "Click for the way" in Q(LINE + ".tip")
+R.execute(LINE.join(["local f = ", " f.run() Run(1)"])); assert Q("ns.NextVendor()[4]") == "Reagents Vendor" and Q("ConsumatesWindow.foot.main.label.text") == "Stop route"
+R.execute("ConsumatesWindow.foot.main.run() Run(1)"); assert Q("pin") is None and Q("ConsumatesWindow.foot.main.label.text") == "Vendor route"
+R.execute("Fire('AUCTION_HOUSE_SHOW') Run(1)"); assert Q("ConsumatesWindow.foot.main.label.text") == "Search all" and Q("ConsumatesWindow.foot.second.label.text") == "Vendor route"
+R.execute("ConsumatesWindow.foot.second.run() Fire('AUCTION_HOUSE_CLOSED') Run(1)"); assert Q("ns.NextVendor()") is not None and Q("pin") is not None
+R.execute("ns.StopRoute() MAP = 1 Run(1)"); assert Q("ConsumatesWindow.foot.main.shown") is False and "Click" not in Q("(function() for _, f in ipairs(allframes()) do if f.item == 17030 and f.left and f.shown ~= false then return f.tip end end end)()")
 # a low character without any raider
 N = client(BANK)
 N.execute("ns.Toggle() ns.Toggle('Orders') ns.Toggle('Options') ns.Toggle('Recipes') ns.Toggle('Sim')")

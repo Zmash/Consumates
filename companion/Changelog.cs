@@ -5,6 +5,10 @@ class Change {
     public Change(string version, string title, string text, string key = null) { Version = version; Title = title; Text = text; Key = key; }
 
     public static readonly Change[] Log = {
+        new Change("0.4.14", "One food reminder, not two", "Food is left to EllesmereUI's own Well Fed reminder. Ours stayed up after eating. Tick Well Fed there if you have it off."),
+        new Change("0.4.13", "City reminder in Unlock Mode", "EllesmereUI's Unlock Mode now moves the city reminder like its own bars."),
+        new Change("0.4.12", "Shows the way to the vendors", "Ankhs, vials and the like: the list says who sells them, a click sets the map pin on the nearest one. Vendor route takes you to all of them, from one to the next as you buy. In the capital cities; PathLab draws the way."),
+        new Change("0.4.11", "Never without Ankhs", "Shamans get 5 Ankhs on their list, whatever raid and budget. In the city the reminder names them first."),
         new Change("0.4.10", "The list follows the sim", "Weapon oils and stones are compared with your gear and prices, the best value is listed. What brings next to nothing for its gold is off, a click brings it back."),
         new Change("0.4.9", "HerbRun shows your bank", "Tells HerbRun how many herbs lie in your bank, so its sell list can say so."),
         new Change("0.4.8", "Mails from the reagent bag", "Materials in your reagent bag now go into the mail to your mates too. Before, they were overlooked."),

@@ -79,6 +79,7 @@ function ns.BuildList(opts)
 	addAll(ns.Lists[opts.spec])
 	if opts.focus == "Safe" then addAll(ns.Safe) end
 	addAll(ns.ByRaid[opts.raid.key])
+	for id, need in pairs(ns.Reagents[opts.spec] or {}) do add(id, need, id) end
 	for _, id in ipairs(opts.camp or {}) do add(id, 1, id, true) end
 	return rows
 end
@@ -197,7 +198,8 @@ function ns.MakePlan(input)
 			miss = miss - math.min(miss, input.sent and input.sent[row.id] or 0)
 			if miss > 0 then
 				local camp = ns.Camp[row.id]
-				if not camp then missing[#missing + 1] = { id = row.id, n = miss } end -- mates have nothing to do with it
+				local reagent = (ns.Reagents[(chars[target] or {}).spec] or {})[row.id]
+				if not camp and not reagent then missing[#missing + 1] = { id = row.id, n = miss } end -- mates have nothing to do with it
 				local ah, craft = price(row.id), ns.CraftCost(row.id, price)
 				local own, friend
 				for name, c in pairs(input.crafters or {}) do

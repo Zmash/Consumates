@@ -2,7 +2,7 @@
 ## Title: Consumates
 ## Notes: Raid consumables: what you need, what you have, and the cheapest way to the rest. Shared with your mates.
 ## Author: Zmash
-## Version: 0.4.10
+## Version: 0.4.14
 ## Dependencies: EllesmereUI
 ## OptionalDeps: Auctionator, Baganator, Midas, EllesmereUIAuraBuffReminders, Consumates_Sim
 ## SavedVariables: ConsumatesDB
@@ -14,10 +14,12 @@ Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
 Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 Lists.lua
 Data.lua
+Vendors.lua
 Plan.lua
 Core.lua
 Sync.lua
 Mail.lua
+Route.lua
 Reminder.lua
 AuctionDock.lua
 Window.lua

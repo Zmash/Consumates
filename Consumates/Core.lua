@@ -63,6 +63,7 @@ function ns.TrackedItems()
 	for _, list in pairs(ns.ByRaid) do add(list) end
 	add(ns.Safe)
 	add(ns.Flasks)
+	for _, list in pairs(ns.Reagents) do for id in pairs(list) do tracked[id] = true end end
 	for _, twin in pairs(ns.Twins) do tracked[twin] = true end
 	for id, recipe in pairs(ns.Recipes) do
 		tracked[id] = true

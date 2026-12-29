@@ -2,7 +2,7 @@
 local _, ns = ...
 
 ns.VENDOR = { [3371] = 4, [3372] = 40, [8925] = 500, [18256] = 6000, -- vials: copper each at the vendor
-	[159] = 5, [2320] = 10, [4470] = 38 } -- water, thread, Simple Wood
+	[159] = 5, [2320] = 10, [4470] = 38, [17030] = 2000 } -- water, thread, Simple Wood, Ankh
 
 -- natural: the Natural flasks' 2% bonus works here
 ns.Raids = {
@@ -52,6 +52,9 @@ ns.Lists = {
 		{ 20520, 10, 6 }, -- Dark Rune
 	},
 }
+
+-- Always carried, whatever raid, hours or budget. Not simmed and nothing for mates to shop.
+ns.Reagents = { ENHANCEMENT = { [17030] = 5 }, RESTORATION = { [17030] = 5 } } -- Ankh
 
 -- Listed per weapon: maces and fist weapons take weightstones, blades sharpening stones.
 -- How many of each a rogue wears comes from the gear; until that is known, two blades.

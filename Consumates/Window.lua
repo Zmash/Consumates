@@ -33,6 +33,7 @@ local FOOT, LEAST = 38, 160 -- height of the footer, and of the scrolled part at
 local win, strip, copy, launcher
 local mate -- the mate this window shops for, or nil
 local placing = false -- the city strip is shown to be moved
+local unlocking = false -- the same for Unlock Mode
 local tab, dismissed = "Shopping", false
 local refresh
 
@@ -414,18 +415,29 @@ function pages.Shopping(plan)
 	end
 
 	local place, action, run = ns.Place(), nil, nil
+	local wanted, getPlan = {}, plan.mate and function() return ns.MatePlan(plan.target) end or ns.Plan -- from vendors
 	local function show(g)
 		local here = GROUP_PLACE[g.kind] == place and place ~= nil and not (GROUP_PLACE[g.kind] == "Craft" and g.name)
-		heading(groupTitle(g) .. (here and ", you are here" or ""), here)
+		local to = g.kind == "Vendor" and ns.NextVendor()
+		heading(groupTitle(g) .. (here and ", you are here" or to and ", next " .. to[3] or ""), here or to)
 		if here and not action then action, run = mainAction(g, plan) end
 		for _, r in ipairs(g.rows) do
 			local right = r.unknown and "no price" or r.cost and r.cost > 0 and ns.Money(r.cost) or ""
 			if r.saves then right = "|cff5fd48asaves " .. ns.Money(r.saves) .. "|r" end
 			local click
 			if place ~= "Auction House" and GROUP_PLACE[g.kind] == "Craft" and not g.name then click = function() openRecipe(r.id) end end
+			local tip = click and "Click to open the recipe" or nil
+			if g.kind == "Vendor" then
+				wanted[#wanted + 1] = r.id
+				local seller, city = ns.Seller(r.id)
+				if seller then tip = ("Sold by %s, %s%s"):format(seller[3], seller[4], city and " in " .. city or "") end
+				if ns.VendorCity() then
+					click = function() ns.StartRoute({ r.id }, getPlan) end
+					tip = (tip and tip .. "\n" or "") .. "Click for the way"
+				end
+			end
 			local makes = GROUP_PLACE[g.kind] == "Craft" and ns.Recipes[r.id].makes or 1 -- 8 oils are 4 crafts
-			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or makes > 1 and "craft " .. math.ceil(r.n / makes) .. "x" or "", right, click,
-				click and "Click to open the recipe" or nil)
+			itemLine(r.id, r.n .. " " .. ns.Name(r.id), r.mat and "mats" or makes > 1 and "craft " .. math.ceil(r.n / makes) .. "x" or "", right, click, tip)
 		end
 	end
 	for pass = 1, 2 do
@@ -436,7 +448,13 @@ function pages.Shopping(plan)
 		end
 	end
 	if #plan.groups == 0 then heading(plan.mate and "Nothing left to do for " .. plan.target .. "." or "Nothing missing. Have a good raid!") end
-	footer(plan.stats.cost > 0 and ns.Money(plan.stats.cost) .. " to go" or "", action, run)
+	local second, runSecond
+	if ns.NextVendor() then second, runSecond = "Stop route", ns.StopRoute
+	elseif #wanted > 0 and place ~= "Vendor" and ns.VendorCity() then
+		second, runSecond = "Vendor route", function() ns.StartRoute(wanted, getPlan) end
+	end
+	if not action then action, run, second = second, runSecond, nil end
+	footer(plan.stats.cost > 0 and ns.Money(plan.stats.cost) .. " to go" or "", action, run, second, runSecond)
 end
 
 function pages.Orders(plan)
@@ -1050,6 +1068,111 @@ end
 -------------------------------------------------------------------------------
 local STRIP_ICONS = 14
 local inCity = false
+local function placeStrip()
+	local at = ns.DB().stripPoint
+	strip:ClearAllPoints()
+	if at then strip:SetPoint("TOP", UIParent, "BOTTOMLEFT", at[1], at[2]) else strip:SetPoint("TOP", 0, -140) end
+end
+-- held at the middle of its top edge: its width changes with the list
+local function keepStrip()
+	local x, top = strip:GetCenter(), strip:GetTop()
+	ns.DB().stripPoint = { x, top }
+	placeStrip()
+end
+local function buildStrip()
+	if strip then return strip end
+	strip = CreateFrame("Button", "ConsumatesStrip", UIParent)
+	strip:SetHeight(38)
+	placeStrip()
+	strip:SetFrameStrata("HIGH")
+	strip:SetMovable(true)
+	strip:SetClampedToScreen(true)
+	strip:RegisterForDrag("LeftButton")
+	strip:SetScript("OnDragStart", strip.StartMoving)
+	strip:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		keepStrip()
+	end)
+	panel(strip)
+	strip.icons = {}
+	for i = 1, STRIP_ICONS do
+		local b = CreateFrame("Button", nil, strip) -- takes the mouse for its tooltip, clicks and drags are the strip's
+		b:SetSize(34, 34)
+		b:SetPoint("LEFT", 2 + (i - 1) * 36, 0)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetAllPoints()
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		b.count = EUI.MakeFont(b, 11, "OUTLINE", 1, 1, 1)
+		b.count:SetPoint("BOTTOMRIGHT", -1, 2)
+		b:RegisterForDrag("LeftButton")
+		for _, script in ipairs({ "OnClick", "OnDragStart", "OnDragStop" }) do
+			b:SetScript(script, function() strip:GetScript(script)(strip) end)
+		end
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:SetItemByID(self.row.id)
+			GameTooltip:AddLine(("%d missing"):format(self.row.n), accent())
+			for _, from in ipairs(self.row.from) do GameTooltip:AddLine(from, 1, 1, 1) end
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		strip.icons[i] = b
+	end
+	strip.label = text(strip, 12)
+	local function placed()
+		if not placing then return false end
+		placing = false
+		ns.Changed()
+		return true
+	end
+	strip:SetScript("OnClick", function()
+		if placed() then return end
+		dismissed = true
+		strip:Hide()
+		mate = nil -- the strip shows the own list
+		if not (win and win:IsShown()) then ns.Toggle() end
+	end)
+	local x = CreateFrame("Button", nil, strip)
+	x:SetSize(12, 12)
+	x:SetPoint("RIGHT", -8, 0)
+	x:SetNormalTexture(CLOSE)
+	x:SetScript("OnClick", function()
+		if placed() then return end
+		dismissed = true
+		strip:Hide()
+	end)
+	return strip
+end
+-- EllesmereUI's Unlock Mode moves it like its own bars
+local function addMover()
+	if not (EUI.RegisterUnlockElements and EUI.MakeUnlockElement) then return end
+	EUI:RegisterUnlockElements({ EUI.MakeUnlockElement({
+		key = "Consumates_Strip", label = "City Reminder", group = ADDON, order = 920, noResize = true, noSpecLayout = true, noInitHook = true,
+		isHidden = function() return not ns.DB().set.city end,
+		getFrame = buildStrip,
+		getSize = function() return buildStrip():GetSize() end,
+		savePos = function(_, point, relPoint, x, y)
+			if not point then return end
+			buildStrip():ClearAllPoints()
+			strip:SetPoint(point, UIParent, relPoint, x, y)
+			keepStrip()
+		end,
+		loadPos = function()
+			local at = ns.DB().stripPoint
+			return at and { point = "TOP", relPoint = "BOTTOMLEFT", x = at[1], y = at[2] }
+		end,
+		clearPos = function()
+			ns.DB().stripPoint = nil
+			if strip then placeStrip() end
+		end,
+		applyPos = function() buildStrip() placeStrip() end,
+	}) }, ADDON)
+	local function sample(show)
+		unlocking = show
+		ns.Changed()
+	end
+	if EUI.RegisterUnlockModeListener then EUI:RegisterUnlockModeListener(ADDON, sample, sample) end
+end
 local function updateStrip(plan)
 	local city = ns.InCity()
 	if not city then dismissed = false end
@@ -1068,81 +1191,23 @@ local function updateStrip(plan)
 			end
 		end
 	end
+	-- what every raid needs comes first, by name: among a dozen potions it would be overlooked
+	local reagents, urgent = plan and ns.Reagents[plan.char.spec] or {}, ""
+	for i = 1, #rows do
+		if reagents[rows[i].id] then
+			table.insert(rows, 1, table.remove(rows, i))
+			urgent = urgent .. ("|cffffc46b%d %s missing|r, "):format(rows[1].n, ns.Name(rows[1].id))
+		end
+	end
 	placing = placing and win:IsShown() and tab == "Options"
 	-- at the auction house the list has its tab: the strip would only say the same again
 	local docked = isOpen.house and (ns.DB().set.house or ZmashAuctionDock.current)
-	local show = placing or not docked and inCity and ns.DB().set.city and not dismissed and #rows > 0 and not (win and win:IsShown()) and not InCombatLockdown()
+	local show = placing or unlocking and ns.DB().set.city or not docked and inCity and ns.DB().set.city and not dismissed and #rows > 0 and not (win and win:IsShown()) and not InCombatLockdown()
 	if not show then
 		if strip then strip:Hide() end
 		return
 	end
-	if not strip then
-		strip = CreateFrame("Button", "ConsumatesStrip", UIParent)
-		strip:SetHeight(38)
-		local at = ns.DB().stripPoint
-		if at then strip:SetPoint("TOP", UIParent, "BOTTOMLEFT", at[1], at[2]) else strip:SetPoint("TOP", 0, -140) end
-		strip:SetFrameStrata("HIGH")
-		strip:SetMovable(true)
-		strip:SetClampedToScreen(true)
-		strip:RegisterForDrag("LeftButton")
-		strip:SetScript("OnDragStart", strip.StartMoving)
-		strip:SetScript("OnDragStop", function(self)
-			self:StopMovingOrSizing()
-			-- held at the middle of its top edge: its width changes with the list
-			local x, top = self:GetCenter(), self:GetTop()
-			self:ClearAllPoints()
-			self:SetPoint("TOP", UIParent, "BOTTOMLEFT", x, top)
-			ns.DB().stripPoint = { x, top }
-		end)
-		panel(strip)
-		strip.icons = {}
-		for i = 1, STRIP_ICONS do
-			local b = CreateFrame("Button", nil, strip) -- takes the mouse for its tooltip, clicks and drags are the strip's
-			b:SetSize(34, 34)
-			b:SetPoint("LEFT", 2 + (i - 1) * 36, 0)
-			b.icon = b:CreateTexture(nil, "ARTWORK")
-			b.icon:SetAllPoints()
-			b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-			b.count = EUI.MakeFont(b, 11, "OUTLINE", 1, 1, 1)
-			b.count:SetPoint("BOTTOMRIGHT", -1, 2)
-			b:RegisterForDrag("LeftButton")
-			for _, script in ipairs({ "OnClick", "OnDragStart", "OnDragStop" }) do
-				b:SetScript(script, function() strip:GetScript(script)(strip) end)
-			end
-			b:SetScript("OnEnter", function(self)
-				GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-				GameTooltip:SetItemByID(self.row.id)
-				GameTooltip:AddLine(("%d missing"):format(self.row.n), accent())
-				for _, from in ipairs(self.row.from) do GameTooltip:AddLine(from, 1, 1, 1) end
-				GameTooltip:Show()
-			end)
-			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-			strip.icons[i] = b
-		end
-		strip.label = text(strip, 12)
-		local function placed()
-			if not placing then return false end
-			placing = false
-			ns.Changed()
-			return true
-		end
-		strip:SetScript("OnClick", function()
-			if placed() then return end
-			dismissed = true
-			strip:Hide()
-			mate = nil -- the strip shows the own list
-			if not (win and win:IsShown()) then ns.Toggle() end
-		end)
-		local x = CreateFrame("Button", nil, strip)
-		x:SetSize(12, 12)
-		x:SetPoint("RIGHT", -8, 0)
-		x:SetNormalTexture(CLOSE)
-		x:SetScript("OnClick", function()
-			if placed() then return end
-			dismissed = true
-			strip:Hide()
-		end)
-	end
+	buildStrip()
 	local n = math.min(#rows, STRIP_ICONS)
 	for i, b in ipairs(strip.icons) do
 		b:SetShown(i <= n)
@@ -1154,8 +1219,8 @@ local function updateStrip(plan)
 	end
 	strip.label:ClearAllPoints()
 	strip.label:SetPoint("LEFT", 2 + n * 36 + 8, 0)
-	strip.label:SetText(placing and "Drag me, then click"
-		or (#rows > n and "+" .. #rows - n .. " more, " or "") .. (plan.stats.cost > 0 and ns.Money(plan.stats.cost) .. " to go" or "ready to collect"))
+	strip.label:SetText((placing or unlocking) and (placing and "Drag me, then click" or "City reminder")
+		or urgent .. (#rows > n and "+" .. #rows - n .. " more, " or "") .. (plan.stats.cost > 0 and ns.Money(plan.stats.cost) .. " to go" or "ready to collect"))
 	strip:SetWidth(n * 36 + strip.label:GetStringWidth() + 46)
 	strip:Show()
 end
@@ -1384,6 +1449,7 @@ function ns.Start()
 		updateVendor()
 		refresh()
 	end)
+	addMover()
 	ns.StartSync()
 	ns.Changed()
 end

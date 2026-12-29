@@ -31,7 +31,7 @@ The companion is C#. `companion/Engine.cs` is the same everywhere, `Windows.cs` 
 - Windows: `powershell -ExecutionPolicy Bypass -File companion\build.ps1`
 - macOS: `companion/mac/build.sh "" "Consumates Companion.app" arm64`, or take both ZIPs from the [mac workflow](.github/workflows/mac.yml), which also runs the tests and starts the real app against a stand-in for the game.
 
-After a game patch: `python tools/patchcheck.py <old sim version> <new sim version>`.
+After a game patch: `python tools/patchcheck.py <old sim version> <new sim version>`. A new item in `ns.VENDOR` (Lists.lua): `python tools/gen_vendors.py <AddOns folder>`, needs QuestieDB there.
 Release: raise the TOC version, add an entry to `companion/Changelog.cs` (a new setting gets its key there, so it can be switched right in the changelog), run `..\deploy.ps1 Consumates`, build the companion, attach the ZIP, `ConsumatesCompanion.exe` and the two Mac ZIPs to a GitHub release named `v<version>`.
 
 Sim rotations and buff data: [WoWSims Forever](https://github.com/wowsims/forever) (MIT).
